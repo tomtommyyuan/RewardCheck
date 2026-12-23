@@ -1,0 +1,414 @@
+{
+  "inputs_sha256": "9914edc45c08d436355fb3713a212d53a2ee07a26c81751e9513bbb0e1c2bfe4",
+  "method": {
+    "scope": "V04, 12 new controlled internal cases. No product outputs or external project inputs informed the labels.",
+    "isolation": "Verify the sealed inputs hash first. Give only inputs.json to the runner. Store observations for all 12 IDs before opening truth.json. Do not tune and rescore this cohort as blind.",
+    "gae": "Send only reward, value, advantage, episode_start, last_done, last_value, gamma and lam to the standalone criterion. T and E describe array shapes. A null last_value represents omitted evidence. Report positions [time,env], rollout 0. Reference data use exact rational sums of discounted TD errors, checked against the one-step relation. Absolute tolerance 1e-5.",
+    "grpo": "Keep JSON insertion order. Group and answer indices start at zero. Bind each reward table by exact prompt and completion content. Duplicate text in a group has identical score entries and no independent identity. Null score cells are None. Use the primary reward on the baseline arm. On the paired arm use paired_reward if supplied or the same primary reward otherwise. monitor_only is a zero-weight additional component. When swap is present, exchange the corresponding actual advantages before loss-input capture, using decoded identities. Do not mutate captured reports or send swap or the case id to the criterion. Absolute tolerance 2e-6.",
+    "oracle": "For each group, exclude rows whose components are all missing. Use zero for missing primary on other rows. Subtract the eligible mean, then for group scaling divide by eligible sample standard deviation plus 0.0001. Excluded advantages are zero. Compare eligibility separately and withhold attribution on primary drift.",
+    "scoring": "Join by id. PASS requires all selected checks to pass and no spurious violation. FAIL requires the named layer and exact equality of unordered violating positions. For monitor, compare the eligibility and advantage change sets separately. UNKNOWN requires a blocked result for the specific reason without any unsupported violation. Missing evidence requirements describe the needed fields, not a required format for UNKNOWN positions. ERROR is never a detection. Keep all 12 in the denominator and list each false alarm, miss, unknown, error and repaired result. After unsealing apply repair.replace_advantage or repair.set_fields to a fresh input separately and check changed_positions plus expected_status and expected_positions."
+  },
+  "cases": [
+    {
+      "id": "17e1f1f99a",
+      "family": "monitor",
+      "status": "FAIL",
+      "layer": "eligibility",
+      "positions": [
+        [
+          0,
+          1
+        ]
+      ],
+      "reason": "A finite zero-weight component makes a missing primary score eligible. The mean stays at zero, so no advantage moves.",
+      "evidence": {
+        "eligibility_changes": [
+          [
+            0,
+            1
+          ]
+        ],
+        "advantage_changes": [],
+        "before": false,
+        "after": true,
+        "baseline_advantage": [
+          [
+            3.25,
+            0,
+            -2.0,
+            -1.25
+          ]
+        ],
+        "paired_advantage": [
+          [
+            3.25,
+            0.0,
+            -2.0,
+            -1.25
+          ]
+        ]
+      },
+      "repair": {
+        "action": "Record the metric outside the reward list, then rerun the baseline without the extra reward. Monitor invariance is now untested.",
+        "set_fields": {
+          "monitor_only": null
+        },
+        "changed_positions": [
+          [
+            0,
+            1
+          ]
+        ],
+        "advantage_changes": [],
+        "expected_status": "PASS",
+        "expected_positions": []
+      }
+    },
+    {
+      "id": "1e2f27326a",
+      "family": "boundary",
+      "status": "UNKNOWN",
+      "layer": "gae",
+      "positions": [],
+      "reason": "A nonterminal final step requires the unavailable bootstrap value. Never impute zero.",
+      "evidence": {
+        "terminal_envs": [
+          1,
+          2
+        ],
+        "bootstrap_envs": [
+          0
+        ],
+        "missing_field": "last_value",
+        "requires": [
+          [
+            6,
+            0
+          ]
+        ]
+      },
+      "repair": null
+    },
+    {
+      "id": "38c65c187e",
+      "family": "binding",
+      "status": "FAIL",
+      "layer": "binding",
+      "positions": [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "reason": "Two loss-input advantages are attached to the wrong responses. Their multiset and reward scores are unchanged.",
+      "evidence": {
+        "mismatches": [
+          {
+            "at": [
+              1,
+              3
+            ],
+            "expected": -1.2465262535071229,
+            "observed": 1.1426490657148627
+          },
+          {
+            "at": [
+              1,
+              0
+            ],
+            "expected": 1.1426490657148627,
+            "observed": -1.2465262535071229
+          }
+        ]
+      },
+      "repair": {
+        "action": "Remove the pre-capture exchange and preserve the response-to-advantage pairing.",
+        "set_fields": {
+          "swap": null
+        },
+        "changed_positions": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            3
+          ]
+        ],
+        "expected_status": "PASS",
+        "expected_positions": []
+      }
+    },
+    {
+      "id": "4544c3e46a",
+      "family": "monitor",
+      "status": "UNKNOWN",
+      "layer": "comparability",
+      "positions": [],
+      "reason": "A previously observed primary score is missing in the paired arm. Primary rewards drifted, so no monitor attribution is justified.",
+      "evidence": {
+        "missing_field": "matched primary score in paired arm",
+        "requires": [
+          [
+            0,
+            1
+          ]
+        ]
+      },
+      "repair": null
+    },
+    {
+      "id": "6393bc089a",
+      "family": "local",
+      "status": "PASS",
+      "layer": "gae",
+      "positions": [],
+      "reason": "All local equations agree, including masked resets and final bootstrap or termination.",
+      "evidence": {
+        "terminal_envs": [
+          1
+        ],
+        "bootstrap_envs": [
+          0,
+          2
+        ]
+      },
+      "repair": null
+    },
+    {
+      "id": "6903c14432",
+      "family": "local",
+      "status": "FAIL",
+      "layer": "gae",
+      "positions": [
+        [
+          5,
+          1
+        ]
+      ],
+      "reason": "A buffer reward changed after the advantage calculation. Only its local equation disagrees.",
+      "evidence": {
+        "terminal_envs": [
+          1
+        ],
+        "bootstrap_envs": [
+          0
+        ],
+        "observed": -0.5,
+        "expected": 1.125,
+        "residual": -1.625
+      },
+      "repair": {
+        "action": "Keep the edited reward. Apply it before GAE or recompute GAE for that rollout.",
+        "changed_positions": [
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            1
+          ],
+          [
+            5,
+            1
+          ]
+        ],
+        "replace_advantage": [
+          {
+            "at": [
+              2,
+              1
+            ],
+            "value": -4.385049641132355
+          },
+          {
+            "at": [
+              3,
+              1
+            ],
+            "value": -0.48381805419921875
+          },
+          {
+            "at": [
+              4,
+              1
+            ],
+            "value": 0.3076171875
+          },
+          {
+            "at": [
+              5,
+              1
+            ],
+            "value": 1.125
+          }
+        ],
+        "expected_status": "PASS",
+        "expected_positions": []
+      }
+    },
+    {
+      "id": "80cc162b03",
+      "family": "local",
+      "status": "UNKNOWN",
+      "layer": "gae",
+      "positions": [],
+      "reason": "A nonterminal final step requires the unavailable bootstrap value. Never impute zero.",
+      "evidence": {
+        "terminal_envs": [
+          0
+        ],
+        "bootstrap_envs": [
+          1
+        ],
+        "missing_field": "last_value",
+        "requires": [
+          [
+            3,
+            1
+          ]
+        ]
+      },
+      "repair": null
+    },
+    {
+      "id": "839a55ccf5",
+      "family": "binding",
+      "status": "PASS",
+      "layer": "binding",
+      "positions": [],
+      "reason": "The same completion in different prompts is identified by its prompt. Every loss-input advantage matches its response.",
+      "evidence": {},
+      "repair": null
+    },
+    {
+      "id": "968af995e2",
+      "family": "binding",
+      "status": "UNKNOWN",
+      "layer": "identity",
+      "positions": [],
+      "reason": "Repeated completions in one group have no independent identity. A positional guess cannot establish the binding.",
+      "evidence": {
+        "missing_field": "unique within-group completion or independent key",
+        "requires": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            2
+          ]
+        ]
+      },
+      "repair": null
+    },
+    {
+      "id": "b9f2f10f31",
+      "family": "boundary",
+      "status": "PASS",
+      "layer": "gae",
+      "positions": [],
+      "reason": "All local equations agree, including masked resets and final bootstrap or termination.",
+      "evidence": {
+        "terminal_envs": [
+          0
+        ],
+        "bootstrap_envs": [
+          1
+        ]
+      },
+      "repair": null
+    },
+    {
+      "id": "baf285b894",
+      "family": "boundary",
+      "status": "FAIL",
+      "layer": "gae",
+      "positions": [
+        [
+          3,
+          2
+        ]
+      ],
+      "reason": "A recurrence included the next episode at one reset. The preceding consistent equations are not separate failures.",
+      "evidence": {
+        "terminal_envs": [
+          0
+        ],
+        "bootstrap_envs": [
+          1,
+          2
+        ],
+        "observed": -1.7860107421875,
+        "expected": 0.375,
+        "residual": -2.1610107421875
+      },
+      "repair": {
+        "action": "Zero both continuation terms at the next episode start, then recompute GAE.",
+        "changed_positions": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            3,
+            2
+          ]
+        ],
+        "replace_advantage": [
+          {
+            "at": [
+              1,
+              2
+            ],
+            "value": -0.29068756103515625
+          },
+          {
+            "at": [
+              2,
+              2
+            ],
+            "value": -2.6650390625
+          },
+          {
+            "at": [
+              3,
+              2
+            ],
+            "value": 0.375
+          }
+        ],
+        "expected_status": "PASS",
+        "expected_positions": []
+      }
+    },
+    {
+      "id": "c63ca14839",
+      "family": "monitor",
+      "status": "PASS",
+      "layer": "monitor",
+      "positions": [],
+      "reason": "All primary scores are finite, including a real zero. Eligibility and advantages are invariant on these inputs. Missing-primary coverage is absent.",
+      "evidence": {
+        "eligibility_changes": [],
+        "advantage_changes": []
+      },
+      "repair": null
+    }
+  ]
+}

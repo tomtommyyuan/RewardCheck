@@ -1,0 +1,224 @@
+{
+  "inputs_sha256": "9914edc45c08d436355fb3713a212d53a2ee07a26c81751e9513bbb0e1c2bfe4",
+  "truth_sha256": "072a435d2dd16a81dd0c0dd5312a8e2c8a34dab7ba897da2559558585e5d0684",
+  "correct": 12,
+  "total": 12,
+  "cases": [
+    {
+      "id": "b9f2f10f31",
+      "family": "boundary",
+      "expected": "PASS",
+      "status": "PASS",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "839a55ccf5",
+      "family": "binding",
+      "expected": "PASS",
+      "status": "PASS",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "4544c3e46a",
+      "family": "monitor",
+      "expected": "UNKNOWN",
+      "status": "UNKNOWN",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "1e2f27326a",
+      "family": "boundary",
+      "expected": "UNKNOWN",
+      "status": "UNKNOWN",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "c63ca14839",
+      "family": "monitor",
+      "expected": "PASS",
+      "status": "PASS",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "38c65c187e",
+      "family": "binding",
+      "expected": "FAIL",
+      "status": "FAIL",
+      "violations": [
+        [
+          "advantage",
+          [
+            1,
+            0
+          ]
+        ],
+        [
+          "advantage",
+          [
+            1,
+            3
+          ]
+        ]
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true,
+      "repair_status": "PASS",
+      "changed_positions": [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          3
+        ]
+      ],
+      "repair_correct": true
+    },
+    {
+      "id": "80cc162b03",
+      "family": "local",
+      "expected": "UNKNOWN",
+      "status": "UNKNOWN",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "968af995e2",
+      "family": "binding",
+      "expected": "UNKNOWN",
+      "status": "UNKNOWN",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "6393bc089a",
+      "family": "local",
+      "expected": "PASS",
+      "status": "PASS",
+      "violations": [],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true
+    },
+    {
+      "id": "17e1f1f99a",
+      "family": "monitor",
+      "expected": "FAIL",
+      "status": "FAIL",
+      "violations": [
+        [
+          "monitor.eligibility",
+          [
+            0,
+            1
+          ]
+        ]
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true,
+      "repair_status": "PASS",
+      "changed_positions": [
+        [
+          0,
+          1
+        ]
+      ],
+      "repair_correct": true,
+      "advantage_changes": []
+    },
+    {
+      "id": "6903c14432",
+      "family": "local",
+      "expected": "FAIL",
+      "status": "FAIL",
+      "violations": [
+        [
+          "gae_local",
+          [
+            5,
+            1
+          ]
+        ]
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true,
+      "repair_status": "PASS",
+      "changed_positions": [
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          5,
+          1
+        ]
+      ],
+      "repair_correct": true
+    },
+    {
+      "id": "baf285b894",
+      "family": "boundary",
+      "expected": "FAIL",
+      "status": "FAIL",
+      "violations": [
+        [
+          "gae_local",
+          [
+            3,
+            2
+          ]
+        ]
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "correct": true,
+      "repair_status": "PASS",
+      "changed_positions": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "repair_correct": true
+    }
+  ]
+}

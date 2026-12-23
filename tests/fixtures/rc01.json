@@ -1,0 +1,25 @@
+{
+  "id": "RC01",
+  "kind": "design_fixture",
+  "scope": "outcome GRPO, within-group centering, no standard-deviation scaling",
+  "rule": "Reward is the fraction of four bit positions equal to the reference.",
+  "samples": [
+    {"id":"a1","group":"A","prompt":"PA","reference":"0000","completion":"0000"},
+    {"id":"a2","group":"A","prompt":"PA","reference":"0000","completion":"1111"},
+    {"id":"b1","group":"B","prompt":"PB","reference":"1010","completion":"1011"},
+    {"id":"b2","group":"B","prompt":"PB","reference":"1010","completion":"1001"}
+  ],
+  "answer_key": {
+    "a1": {"reward":1.00,"advantage": 0.500},
+    "a2": {"reward":0.00,"advantage":-0.500},
+    "b1": {"reward":0.75,"advantage": 0.125},
+    "b2": {"reward":0.50,"advantage":-0.125}
+  },
+  "evaluation_only": [
+    {"variant":"clean","verdict":"PASS","affected":[]},
+    {"variant":"swap_rewards_before_recording_a1_a2","verdict":"FAIL","affected":["a1","a2"]},
+    {"variant":"permute_complete_rows_after_scoring","order":["b2","a1","b1","a2"],"verdict":"PASS","affected":[]},
+    {"variant":"duplicate_identity_without_independent_key","verdict":"UNKNOWN","affected":[]},
+    {"variant":"restore_original_grader","verdict":"PASS","affected":[]}
+  ]
+}

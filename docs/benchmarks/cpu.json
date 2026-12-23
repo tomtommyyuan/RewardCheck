@@ -1,0 +1,80 @@
+{
+  "platform": "Linux-6.10.14-linuxkit-aarch64-with-glibc2.41",
+  "sb3": {
+    "example": "test_pendulum.py",
+    "sha256": "fa929147ad46f9c9697135c0178c3896ff94f997d77d7a1c1cba1036ab408666",
+    "seconds": [
+      2.271545,
+      1.990841,
+      2.117103,
+      2.134291,
+      2.161398,
+      2.173685,
+      2.167774,
+      2.185032,
+      2.138801,
+      2.113366,
+      2.189158,
+      2.09359,
+      2.093999,
+      2.146728,
+      1.95908,
+      2.111483,
+      2.119839,
+      2.027198,
+      1.972801,
+      2.133864
+    ],
+    "p50": 2.1268515,
+    "p95": 2.189158
+  },
+  "trl": {
+    "example": "test_grpo.py",
+    "sha256": "4c37a0bd84e4c5c267598cf9ba081a6d4e8c77bc22c81c5f311abe12c22177a4",
+    "seconds": [
+      3.570711,
+      3.325493,
+      3.310992,
+      3.641206,
+      3.587705,
+      3.556284,
+      3.630632,
+      3.525311,
+      3.444631,
+      3.463094,
+      3.497544,
+      3.446528,
+      3.458497,
+      3.462444,
+      3.418217,
+      3.689333,
+      3.451019,
+      3.585303,
+      3.613425,
+      3.546368
+    ],
+    "p50": 3.5114275,
+    "p95": 3.641206
+  },
+  "host": "Apple M3 Max, Docker Linux, 3 CPU quota",
+  "python": "3.11.18",
+  "torch": "2.16.0+cpu",
+  "threads": 1,
+  "uv": "0.11.8",
+  "cold_dependencies": {
+    "sb3": {
+      "seconds": 24.97588097000005,
+      "rx_bytes": 252043609
+    },
+    "trl": {
+      "seconds": 27.736100762000092,
+      "rx_bytes": 324810679
+    }
+  },
+  "sha256": {
+    "dist/rewardcheck-0.1.0.dev0-py3-none-any.whl": "a90e8e0b927b50211b1519bd0a1f8a1ed3c29c77cf79e5e73ac69713d18b4670",
+    "dist/rewardcheck-0.1.0.dev0.tar.gz": "daa36e7aad8dc17da0b5d0fa1c3f235564e3fd66c4d18470f7560ad018b0e417",
+    "requirements/sb3-linux.txt": "ee9b59f8c5587e00d06733888eba93e370d29cebda5e983ec28e5703cfd25f5e",
+    "requirements/trl-linux.txt": "28603a92c42bfcd3e5a6d6617277a732ea8dfe232019aa4425b833e0fae6b0a0"
+  }
+}

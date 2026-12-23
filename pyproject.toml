@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rewardcheck"
+version = "0.1.0.dev0"
+description = "The Final Exam for RL Training"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.8", "mypy==2.5.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["trl: real TRL CPU checks", "sb3: real SB3 CPU checks"]
+addopts = "--strict-markers -m 'not trl and not sb3'"
+
+[tool.ruff]
+line-length = 100
+include = ["*.py", "*.pyi", "pyproject.toml"]
+extend-exclude = [".venv*"]
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["accelerate.*", "numpy.*", "torch.*", "stable_baselines3.*", "tokenizers.*", "transformers.*", "datasets.*", "trl.*"]
+ignore_missing_imports = true
+
+[project.optional-dependencies]
+sb3 = ["stable-baselines3==2.7.0", "gymnasium==1.2.0", "torch==2.16.0"]
+trl = ["trl==1.20.0", "transformers==5.27.1", "accelerate==1.16.0", "torch==2.16.0"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/rewardcheck/*.py", "/pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/rewardcheck"]

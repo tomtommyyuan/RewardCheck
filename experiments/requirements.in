@@ -1,0 +1,5 @@
+# CPU baseline. Run with Python 3.11 in a separate virtual environment.
+trl==1.20.0
+transformers==5.27.1
+torch==2.16.0
+pytest==9.2.0
