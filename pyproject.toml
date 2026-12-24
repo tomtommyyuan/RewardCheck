@@ -1,13 +1,22 @@
 [build-system]
-requires = ["hatchling>=1.25"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "rewardcheck"
 version = "0.1.0.dev0"
-description = "The Final Exam for RL Training"
+description = "Check rewards and advantages before the first optimizer step in RL training."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/tomtommyyuan/RewardCheck"
+Documentation = "https://github.com/tomtommyyuan/RewardCheck/tree/main/docs"
+Issues = "https://github.com/tomtommyyuan/RewardCheck/issues"
+Changelog = "https://github.com/tomtommyyuan/RewardCheck/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.8", "mypy==2.5.0"]
