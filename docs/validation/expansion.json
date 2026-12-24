@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-23",
+  "input_manifest": "099e5768b4a37d9e81532ab75783e2ba3d6008c6429ff7f2ba84787d1f8c711d",
+  "package": {
+    "__init__.py": "e1d8429c7b5f6ad4137c637304e9e1a8ef6b50604d8f7c3e84040396fffb4c78",
+    "_runner.py": "ba4ca6c677d0dac569a9a30825def91201047ddcccc9ada55849753a3569cb41",
+    "_state.py": "ad00437f467cb0ceb8f467e226d22cb3cee94066591bf378690eed4e8d630ab4",
+    "_text.py": "eecaaa84e239304914215c119c1f599c0d02a051baecb7dfff09001a84c7c7bb",
+    "gae.py": "26d5232a55e1d1a607a482714fdf9fa000ffe8b9526bf2b46e367b1b5841fb54",
+    "grpo.py": "d1f49c64903cf55c91cffc24944231230fef49cd5e15f832a35ea5461247db1a",
+    "report.py": "797336e9175163ac0bf673829bc8ac5c59a1ad8e0d6fbcb0257e52598dc412aa",
+    "sb3.py": "30c18d51260b673f1556371f18969e5691ec6963378cab0ff028751d67429b89",
+    "trl.py": "cdabbbd86b3b937de98a2b8e11c0959365786376d9dd08653c8275a4f54241cd"
+  },
+  "package_lines": 1886,
+  "cuda": {
+    "environment": {
+      "platform": "Linux-6.8.0-134-generic-x86_64-with-glibc2.39",
+      "torch": "2.8.0+cu126",
+      "device": "cuda",
+      "cuda": "12.6",
+      "gpu": "Tesla V100-SXM2-32GB"
+    },
+    "pytest": 4,
+    "sb3_probe": {
+      "healthy": 9,
+      "late": 9,
+      "early": 9,
+      "missed": 1
+    },
+    "array_controls": 20,
+    "boundary_cases": 20,
+    "stress": {
+      "gae/healthy": 256,
+      "gae/corrupt": 256,
+      "grpo/healthy": 256,
+      "grpo/corrupt": 256
+    }
+  },
+  "nemo_rl_healthy_fp32_mac": {
+    "PASS": 295,
+    "UNKNOWN": 185
+  },
+  "macos_arm64_compat": {
+    "lanes": {
+      "base-python-3.10": 148,
+      "base-python-3.12": 148,
+      "base-python-3.13": 148,
+      "base-python-3.14": 148,
+      "sb3-2.9.2-python-3.10": 28,
+      "sb3-2.9.2-python-3.12": 28,
+      "sb3-2.9.2-python-3.13": 28,
+      "sb3-2.9.2-python-3.14": 28,
+      "sb3-2.0.0": 28,
+      "sb3-2.1.0": 28,
+      "sb3-2.2.1": 28,
+      "sb3-2.3.2": 28,
+      "sb3-2.4.1": 28,
+      "sb3-2.5.0": 28,
+      "sb3-2.6.0": 28,
+      "sb3-2.7.0": 28,
+      "sb3-2.7.1": 28,
+      "sb3-2.8.0": 28,
+      "sb3-2.9.0": 28,
+      "sb3-2.9.2": 28,
+      "trl-1.6.0-transformers-4.57.6": 74,
+      "trl-1.9.2-transformers-4.57.6": 74,
+      "trl-1.12.0-transformers-4.57.6": 74,
+      "trl-1.16.0-transformers-4.56.2": 74,
+      "trl-1.20.0-transformers-4.56.2": 74,
+      "trl-1.20.0-transformers-4.57.6": 74,
+      "trl-1.20.0-transformers-5.0.0": 74,
+      "trl-1.20.0-transformers-5.10.4": 74,
+      "trl-1.20.0-transformers-5.20.2": 74,
+      "trl-1.14.2-transformers-5.20.2": 74,
+      "trl-1.14.2-transformers-5.27.1": 74,
+      "trl-1.15.0-transformers-5.27.1": 74,
+      "trl-1.16.0-transformers-5.27.1": 74,
+      "trl-1.17.1-transformers-5.27.1": 74,
+      "trl-1.18.2-transformers-5.27.1": 74,
+      "trl-1.19.0-transformers-5.27.1": 74,
+      "trl-1.20.0-transformers-5.27.1": 74,
+      "trl-1.14.2-transformers-5.20.2-python-3.10": 74,
+      "trl-1.20.0-transformers-5.27.1-python-3.13": 74,
+      "trl-1.5.1-abstention": 5,
+      "zoo": 109,
+      "cleanrl": 6,
+      "rsl_rl": 4,
+      "rl_games": 3,
+      "skrl": 3,
+      "torchrl": 2,
+      "tianshou": 3,
+      "sample_factory": 3,
+      "rllib": 2,
+      "brax": 3,
+      "rlax": 2,
+      "purejaxrl": 2,
+      "mappo": 4,
+      "verl": 8,
+      "nemo_rl": 8,
+      "openrlhf": 6,
+      "agents": 10
+    },
+    "executions": 2629,
+    "skipped": 0
+  },
+  "linux_x86_64_compat": {
+    "purejaxrl": 2,
+    "mappo": 4,
+    "verl": 8,
+    "nemo_rl": 8,
+    "openrlhf": 6,
+    "agents": 10
+  },
+  "verify": {
+    "platforms": [
+      "macOS arm64",
+      "Linux arm64 (Docker, offline)",
+      "Linux x86-64"
+    ],
+    "per_platform": {
+      "base": 148,
+      "sb3": 53,
+      "trl": 85,
+      "examples": 2
+    }
+  },
+  "linux_x86_64_blind": {
+    "correct": 12,
+    "repairs": 4,
+    "score_sha256": "493e77b5a809d69272a188e675aaf1c6e7c92fbff858a9426d8a47ab91a6511a"
+  },
+  "linux_x86_64_build": [
+    "wheel",
+    "sdist"
+  ]
+}
