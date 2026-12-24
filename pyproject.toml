@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "rewardcheck"
 version = "0.1.0.dev0"
 description = "The Final Exam for RL Training"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = []
 
 [dependency-groups]
@@ -14,19 +14,24 @@ dev = ["pytest==9.2.0", "ruff==0.17.8", "mypy==2.5.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["trl: real TRL CPU checks", "sb3: real SB3 CPU checks"]
-addopts = "--strict-markers -m 'not trl and not sb3'"
+markers = [
+    "trl: real TRL CPU checks",
+    "sb3: real SB3 CPU checks",
+    "pinned: needs the exact locked releases, not just compatible ones",
+    "compat: runs upstream training code, needs the environment of its scripts/compat.py lane",
+]
+addopts = "--strict-markers -m 'not trl and not sb3 and not compat'"
 
 [tool.ruff]
 line-length = 100
 include = ["*.py", "*.pyi", "pyproject.toml"]
-extend-exclude = [".venv*"]
+extend-exclude = [".venv*", ".compat"]
 
 [tool.ruff.lint]
 extend-select = ["I", "B", "UP"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.10"
 strict = true
 files = ["src"]
 
@@ -35,7 +40,7 @@ module = ["accelerate.*", "numpy.*", "torch.*", "stable_baselines3.*", "tokenize
 ignore_missing_imports = true
 
 [project.optional-dependencies]
-sb3 = ["stable-baselines3==2.7.0", "gymnasium==1.2.0", "torch==2.16.0"]
+sb3 = ["stable-baselines3>=2.0.0"]
 trl = ["trl==1.20.0", "transformers==5.27.1", "accelerate==1.16.0", "torch==2.16.0"]
 
 [tool.hatch.build.targets.sdist]

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-pytestmark = pytest.mark.sb3
+pytestmark = [pytest.mark.sb3, pytest.mark.pinned]
 
 GAMMA, LAM, STEPS, LIMIT = 0.9, 0.8, 8, 4
 CONFIG = {"n_steps": STEPS, "batch_size": STEPS, "n_epochs": 1, "gamma": GAMMA, "gae_lambda": LAM}

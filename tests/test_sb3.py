@@ -8,6 +8,7 @@ import pytest
 pytestmark = pytest.mark.sb3
 
 
+@pytest.mark.pinned
 def test_vectorized_cpu_stack():
     from stable_baselines3.common.env_util import make_vec_env
 
@@ -66,6 +67,7 @@ def test_parallel_rollouts(algo, env_name, seed):
     assert repaired.ok, repaired
 
 
+@pytest.mark.pinned
 def test_pinned_sources():
     import hashlib
     from pathlib import Path
