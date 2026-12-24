@@ -1,8 +1,15 @@
 """Immutable, framework-free findings with fail-closed pytest semantics."""
 
+import os
 from dataclasses import dataclass
 
 _ORDER = ("ERROR", "FAIL", "UNKNOWN", "PASS")
+SHOWN = 20  # a broken batch can violate every coordinate, keep the pytest output readable
+
+
+def debugging() -> bool:
+    """Reports never echo private exceptions. Set REWARDCHECK_DEBUG=1 to let them propagate."""
+    return os.environ.get("REWARDCHECK_DEBUG", "") not in ("", "0")
 
 
 @dataclass(frozen=True)
@@ -27,6 +34,7 @@ class Finding:
 class Report:
     findings: tuple[Finding, ...]
     boundary: str = "unspecified boundary"
+    note: str = ""
 
     @property
     def status(self) -> str:
@@ -39,4 +47,9 @@ class Report:
 
     def __str__(self) -> str:
         shown = [f for f in self.findings if f.status != "PASS"] or list(self.findings)
-        return "\n".join([f"{self.status} [{self.boundary}]", *(f"  {f}" for f in shown)])
+        lines = [f"{self.status} [{self.boundary}]", *(f"  {f}" for f in shown[:SHOWN])]
+        if len(shown) > SHOWN:
+            lines.append(f"  ... {len(shown) - SHOWN} more")
+        if self.note:
+            lines.append(f"  note: {self.note}")
+        return "\n".join(lines)
