@@ -1,17 +1,34 @@
-# Installed CPU timings · 2026-12-22
+# CPU timings
 
-[All 40 samples, cold installs and hashes](cpu.json) · [Timing script](../../scripts/benchmark.py) · [SB3 lock](../../requirements/sb3-linux.txt) · [TRL lock](../../requirements/trl-linux.txt)
+[Raw samples and hashes](cpu.json) · [Benchmark script](../../scripts/benchmark.py) · [SB3 lock](../../requirements/sb3-linux.txt) · [TRL lock](../../requirements/trl-linux.txt)
 
-| Single-file pytest | Fresh processes | p50 | p95 | First / slowest | Cold dependencies | Received |
-|---|---:|---:|---:|---:|---:|---:|
-| Pendulum · PPO | 20 | 2.127 s | 2.189 s | 2.272 / 2.272 s | 24.98 s | 252,043,609 bytes |
-| Fixed answers · GRPO | 20 | 3.511 s | 3.641 s | 3.571 / 3.689 s | 27.74 s | 324,810,679 bytes |
+How long does it take to run a regression test after installation? Each sample starts a new Python process, imports the dependencies, checks a deliberate failure and two repairs, and shuts down.
 
-One Docker Linux arm64 container on an Apple M3 Max, three-CPU quota, CPython 3.11.18, CPU torch 2.16.0, pytest 9.2.0. OMP, MKL and OpenBLAS thread counts set to one. The machine also ran other development work. No GPU, generation, remote inference or external network during tests.
+## Installed examples
 
-For each stack we created a fresh virtual environment, then timed uv 0.11.8 installing the hashed Linux lock with `--no-cache --torch-backend cpu --only-binary :all: --require-hashes`. Received bytes are differences in the container's eth0 counter including network overhead. These times exclude Python, uv, environment creation and the local wheel. The container was then disconnected from the network. We installed the local wheel with `--offline --no-deps` and ran copies of the two examples outside the checkout.
+| Example | Processes | Median | p95 | First run | Slowest |
+|---|---:|---:|---:|---:|---:|
+| Pendulum · PPO | 20 | 2.127 s | 2.189 s | 2.272 s | 2.272 s |
+| Fixed answers · GRPO | 20 | 3.511 s | 3.641 s | 3.571 s | 3.689 s |
 
-Each sample includes starting Python, pytest, imports, creating and checking the failing case and both repairs, and process shutdown. Sequential runs, SB3 first, no discarded warmups. These measurements use a locally built wheel in the two isolated environments with dependencies already installed. File caches can persist. p50 is the median and p95 is the 19th sorted sample. Neither is a comparison with writing a test by hand. Run from a directory containing the examples with both environments ready.
+These timings describe the December 22, 2026 build. The [original examples](https://github.com/tomtommyyuan/RewardCheck/tree/a54f49d91557a812e7d5b519b8268d379e495141/examples) match the recorded hashes. The GRPO example has since switched to English sample text. The raw measurements still refer to the original inputs.
+
+The machine was an Apple M3 Max running a Docker Linux arm64 container with a three-CPU quota. The environment used CPython 3.11.18, CPU Torch 2.16.0 and pytest 9.2.0. OpenMP, MKL and OpenBLAS each used one thread. Other development work continued on the host.
+
+The container had no external network during testing. Both examples ran outside the checkout against a locally built wheel. Each stack had its own environment. We ran SB3 first and TRL second, with no discarded warmups. File caches could persist. The p95 value is the 19th sorted sample out of 20.
+
+## Cold dependency installation
+
+| Stack | Elapsed | Bytes received |
+|---|---:|---:|
+| SB3 | 24.98 s | 252,043,609 |
+| TRL | 27.74 s | 324,810,679 |
+
+We timed uv 0.11.8 installing each hashed Linux lock in a fresh environment with `--no-cache --torch-backend cpu --only-binary :all: --require-hashes`. Bytes received come from changes in the container's eth0 counter and include network overhead. These timings exclude Python, uv, environment creation and the local wheel. We installed the wheel offline with `--offline --no-deps`.
+
+## Time your checkout
+
+Prepare both [trainer environments](../../CONTRIBUTING.md#run-a-trainer-in-isolation) and run the script from the repository root. It measures the installed examples and prints JSON. Dependency installation is a separate measurement.
 
 ```bash
 python3 scripts/benchmark.py .venv-sb3/bin/python .venv-trl/bin/python

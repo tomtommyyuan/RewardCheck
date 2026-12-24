@@ -2,7 +2,7 @@
 
 from rewardcheck.trl import check_grpo
 
-examples = {"2 + 2 = ?": ["4", " 04\n", "3", "不知道"]}
+examples = {"2 + 2 = ?": ["4", " 04\n", "3", "unsure"]}
 
 
 def reward(completions, **kwargs):
@@ -27,7 +27,7 @@ def test_monitor():
         for f in broken.findings
     )
 
-    for batch in (examples, {"二加二？": ["？", "3", "4", "004"]}):
+    for batch in (examples, {"What is two plus two?": ["?", "3", "4", "004"]}):
         fixed = check_grpo(batch, reward=reward, scale_rewards="group", monitor_only=fixed_metric)
         print(fixed)
         assert fixed.ok, fixed

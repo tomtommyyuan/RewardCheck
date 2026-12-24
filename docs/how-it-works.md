@@ -1,47 +1,62 @@
 # How RewardCheck checks a training signal
 
-RewardCheck compares a trainer's actual inputs with a relation that can be computed independently. A programmer supplies a short simulation, a batch of text and a grader, or [arrays from another training loop](frameworks.md). The two checks share a [report](../src/rewardcheck/report.py) and use different evidence.
+[Quickstart](../README.md#quickstart) · [Trainer examples](README.md) · [Find your trainer](frameworks.md) · [Validation](validation/README.md) · [Run the upstream tests](../CONTRIBUTING.md#check-against-upstream-code)
+
+RewardCheck compares stored advantages with an independent calculation from the trainer's inputs. It needs neither the best action in a simulation nor the correct answer to a prompt.
+
+| Check | Evidence | Where it stops |
+|---|---|---|
+| [SB3 rollout](#ppo-and-a2c) | Rewards, values, episode flags and raw advantages | After your rollout-end callbacks |
+| [TRL replay](#grpo) | Grader scores and independently decoded loss inputs | First entry to `compute_loss` |
+| [Stored arrays](#stored-arrays) | A snapshot and your declared estimator settings | The batch you provide |
 
 ## PPO and A2C
 
-The [SB3 adapter](../src/rewardcheck/sb3.py) asks a factory for a fresh model. It runs the configured rollout with the supplied callbacks followed by an observer. At the end of the rollout, before environment cleanup, the observer compares each stored advantage with a local prediction.
+The [SB3 adapter](../src/rewardcheck/sb3.py) runs one rollout on a fresh model from your factory. It records the final done flags and bootstrap values when SB3 computes returns. After your callbacks run, an observer checks each stored advantage against its neighbors in the same environment.
 
 ```text
 expected[t] = reward[t] - value[t]
             + gamma * keep[t] * (value[t+1] + lambda * advantage[t+1])
 ```
 
-The [numerical check](../src/rewardcheck/gae.py) runs separately for each environment. The next episode's start flag determines whether to keep the future contribution. At the final step, the observer uses the actual final done flag and bootstrap value, and takes the following advantage to be zero. It uses the reward already stored by SB3, including any timeout adjustment.
+`keep[t]` is zero if the next step starts a new episode and one otherwise. At the end of the rollout, the [GAE check](../src/rewardcheck/gae.py) uses the recorded final flags and values, with zero for the next advantage. It reads SB3's stored reward, including any timeout adjustment.
 
-Using the stored next advantage localizes a late reward edit. Changing only the reward at step 6 leaves all the other local equations intact. A mismatch can also come from changed values or episode flags. The report identifies the contradiction. Inspect the surrounding inputs before attributing it to a callback.
+**Why use the stored next advantage?** If a callback changes only the reward at step 6, only the equation at step 6 breaks. Recomputing the entire rollout backwards could spread that discrepancy to earlier steps. A failure identifies an inconsistent equation. Inspect nearby values and episode flags as well as the reward to find the cause.
 
-The comparison has a minimum absolute tolerance of 1e-5 and scales its float32 rounding allowance with the largest contribution. The array check returns UNKNOWN when rounding exceeds 0.1% of the largest relevant absolute reward, floored at one. With `truncation="zero"`, the target at the time limit is zero and the check uses the absolute tolerance alone. The reward at that step cannot relax checks at other steps. The [first-minibatch test](../tests/test_sb3_minibatch.py) separately follows a controlled example past this boundary. The public check stops at the rollout callback.
+The check allows at least `1e-5` absolute error and scales the float32 rounding allowance with the largest contribution. If that allowance exceeds the [reward-dependent limit](#stored-arrays), the SB3 check reports **UNKNOWN** at that coordinate. A separate [first-minibatch test](../tests/test_sb3_minibatch.py) follows a controlled example beyond the public observer.
 
 ## GRPO
 
-The [TRL adapter](../src/rewardcheck/trl.py) uses a [tiny local trainer](../src/rewardcheck/_runner.py) with fixed answers. TRL calls the actual scoring functions and prepares the batch. RewardCheck records each grader's scores, then independently decodes the prompt and answer tokens with their masks at the first loss entry. Matching the two by text allows whole rows to move. Two identical answers under one prompt cannot be distinguished.
+The [TRL adapter](../src/rewardcheck/trl.py) feeds fixed answers through a [small CPU trainer](../src/rewardcheck/_runner.py). It records each scorer's outputs, then independently decodes prompt and answer tokens using their masks at the first loss call. Matching by prompt and answer text preserves identity when rows move. Repeated answers under the same prompt are ambiguous.
 
-From TRL 1.6.0, a row with every score missing is excluded from group statistics and its expected advantage is zero. A finite score from a zero-weight metric can make the row eligible. On eligible rows the trainer sums the weighted scores, counting missing terms as zero. The default weight is one. A zero-weight monitor changes eligibility only when every primary scorer abstains. The [independent calculation](../src/rewardcheck/grpo.py) centers those values within the group.
+The [independent calculation](../src/rewardcheck/grpo.py) follows the eligibility rule in the tested TRL releases starting at 1.6.0. A row with no scores is excluded from group statistics and should have zero advantage. On eligible rows, the trainer sums weighted scores, counting missing terms as zero. Weights default to one. A zero-weight metric can make a row eligible when all primary scorers abstain.
+
+Every mode subtracts the **group mean**. Batch scaling changes only the divisor.
 
 ```text
-none     expected = score - mean
-group    expected = (score - mean) / (group_sample_std + 1e-4)
-batch    expected = (score - mean) / (batch_sample_std + 1e-4)
+none     expected = score - group_mean
+group    expected = (score - group_mean) / (group_sample_std + 1e-4)
+batch    expected = (score - group_mean) / (batch_sample_std + 1e-4)
 ```
 
-The minimum absolute comparison tolerance is 2e-6. The comparison accounts for float32 rounding in the weighted sum. A group with too few scores or insufficient numerical separation cannot establish the relationship. Two optional declarations add checks.
+The check allows at least `2e-6` absolute error and accounts for float32 rounding in the weighted sum. Each group needs at least two eligible, numerically distinguishable scores to pass.
 
-- `monitor_only` repeats the fixed rollout with one additional metric weighted at zero. Matched initial parameters, texts and primary scores allow a comparison. The report distinguishes inferred eligibility changes from observed advantage changes.
-- `prefer=(prompt, i, j)` requires the primary score for answer i to exceed the score for j. An exact tie fails. A missing score or a gap below numerical resolution gives UNKNOWN. With no declared preference, a mathematically consistent reversed grader can pass.
+Two optional checks test assumptions that the equations alone cannot establish.
+
+- `monitor_only` repeats the rollout with an extra metric weighted at zero. RewardCheck matches initial parameters, texts and primary scores across runs. The report separates inferred eligibility changes from measured advantage changes.
+- `prefer=(prompt, i, j)` requires answer `i` to score strictly above answer `j`. An exact tie fails. A missing score or a gap below numerical resolution gives **UNKNOWN**. Without a declared preference, a consistent but reversed grader can pass.
 
 ## Stored arrays
 
-The [array checks](frameworks.md) run without starting a trainer. For GAE, the next valid step can skip padding. The bootstrap value at a timeout can differ from the value of the first observation after a reset.
+Both array checks run without starting a trainer. A mask has different effects in the two calculations.
 
-For group baselines, every scored row contributes to its group statistics. Only visible response tokens supply evidence about stored advantages. A group must have a visible contrast large enough to resolve before it can establish a pass. With leave-one-out scaling, each response uses the spread of the other scores. If those scores are identical, the raw difference is kept.
+- [GAE](frameworks.md#advantages-from-a-value-function) skips padding when looking for the next step. At a timeout, the bootstrap can come from the observation before reset. The rounding allowance is capped at `0.001 * max(1, largest absolute reward)` over relevant steps. With `truncation="zero"`, the target at the limit is zero, only the absolute tolerance applies, and that reward cannot raise the cap elsewhere.
+- [Group baselines](frameworks.md#advantages-from-a-group-baseline) include every scored row in the statistics. Only visible tokens provide evidence about advantages. At least one group must show a resolvable difference between visible samples to pass. With leave-one-out scaling, each sample uses the spread of the other scores and keeps the raw difference when they are identical.
 
 ## Stopping and interpretation
 
-The selected checks must all pass. An execution ERROR takes priority over a measured FAIL, which takes priority over UNKNOWN. An empty report cannot pass. Each adapter interrupts the run at its own boundary, guards optimizer steps and compares parameter digests. A broken observer can allow gradient computation before the step guard fires. Use trusted code in a dedicated process. User callbacks still run and may have external effects.
+Both trainer adapters interrupt execution, guard optimizer steps and compare parameter digests. A broken observer can allow gradient computation before the guard fires. Run trusted code in a dedicated process. Callbacks and graders still execute and can have external effects.
 
-[Runnable examples](../examples) · [Validation](validation/README.md) · [CPU timings](benchmarks/README.md)
+The [report](../src/rewardcheck/report.py) gives priority to **ERROR**, then **FAIL**, then **UNKNOWN**. Only a nonempty report with all checks passing sets `report.ok` to true. A pass covers the observed signal up to the stated boundary. Gradients and eventual policy quality remain untested.
+
+[Read a finding](frameworks.md#reading-the-result) · [Runnable examples](../examples) · [CPU timings](benchmarks/README.md)
