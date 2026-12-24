@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from .report import Finding, Report
 
@@ -270,3 +271,268 @@ def assess(
     if prefer is not None:
         findings.append(_preference(groups, base, prefer))
     return Report(tuple(findings), boundary)
+
+
+# Group baselines stored by any trainer, without a trainer in the loop.
+MATERIAL = 0.05  # a standardized advantage this large in a group of identical rewards is a defect
+_SCALES = ("group", "none", "batch", "pooled", "leave_one_out")
+_CHOICES = "scale is none, group, batch, pooled or leave_one_out, baseline mean or leave_one_out"
+_EPS = (1e-4, 1e-5, 1e-6, 1e-8, 1e-9, 0.0)  # the constants trainers add to the divisor
+
+
+def _spread(values: list[float], ddof: int) -> tuple[float, float]:
+    mean = math.fsum(values) / len(values)
+    if len(values) - ddof < 1:
+        return mean, 0.0
+    return mean, math.sqrt(math.fsum((x - mean) ** 2 for x in values) / (len(values) - ddof))
+
+
+def _peer_divisors(values: list[float], mean: float, ddof: int, eps: float) -> list[float]:
+    """Remove each score from the sum of squared deviations. Zero means no scaling."""
+    n = len(values)
+    if n <= 2 or min(values) == max(values):
+        return [0.0] * n
+    total = math.fsum((x - mean) ** 2 for x in values)
+    divisors = []
+    for j, x in enumerate(values):
+        rest = total - (x - mean) ** 2 * n / (n - 1)
+        if rest <= 1e-8 * total:  # one outlier accounts for almost all the variance
+            peers = values[:j] + values[j + 1 :]
+            std = 0.0 if min(peers) == max(peers) else _spread(peers, ddof)[1]
+        else:
+            std = math.sqrt(rest / (n - 1 - ddof))
+        divisors.append(std + eps if std else 0.0)
+    return divisors
+
+
+def _relation(
+    scored: dict[Any, list[tuple[int, float]]],
+    observed: dict[int, float],
+    rule: tuple[str, float, str, str, int],
+) -> tuple[list[Finding], int]:
+    """Judge every scored sample under one convention. Also count the groups that inform."""
+    scale, eps, baseline, singleton, ddof = rule
+    wide = 0.0
+    if scale == "batch":
+        wide = _spread([r for rows in scored.values() for _, r in rows], ddof)[1]
+    elif scale == "pooled":  # distances to each group's own mean, taken over the whole batch
+        inner: list[float] = []
+        for rows in scored.values():
+            center = math.fsum(x for _, x in rows) / len(rows)
+            inner.extend(x - center for _, x in rows)
+        wide = math.sqrt(math.fsum(x * x for x in inner) / max(len(inner) - ddof, 1))
+    findings: list[Finding] = []
+    informative = 0
+    for group, rows in scored.items():
+        values = [r for _, r in rows]
+        mean, deviation = _spread(values, ddof)
+        divisor = 1.0 if scale == "none" else (deviation if scale == "group" else wide) + eps
+        divisor = divisor or 1.0  # zero only when every numerator below is zero as well
+        if len(rows) == 1 and singleton == "raw":  # mean 0 and standard deviation 1
+            mean, divisor = 0.0, (1.0 + eps if scale == "group" else divisor)
+        divisors = (
+            _peer_divisors(values, mean, ddof, eps)
+            if scale == "leave_one_out"
+            else [divisor] * len(rows)
+        )
+        # Subtracting the mean of the other n-1 scores multiplies the centered score by n/(n-1).
+        n = len(rows)
+        factor = n / (n - 1) if baseline == "leave_one_out" and n > 1 else 1.0
+        largest = max(map(abs, values))
+        uniform = n > 1 and max(values) == min(values)
+        # All scores enter the baseline. Only observed contrasts can establish a match.
+        visible = [(i, r, d) for (i, r), d in zip(rows, divisors, strict=True) if i in observed]
+        if not visible:
+            continue
+        expected = {i: 0.0 if uniform else (r - mean) * factor / (d or 1) for i, r, d in visible}
+        width = max(expected.values()) - min(expected.values())
+        rounding = 4 * 2**-23 * largest
+        reliable = width > 2 * TOL
+        for i, _, d in visible:
+            risk = rounding / (d or 1)
+            if scale == "leave_one_out" and d:
+                # NeMo estimates variance as E[x²] - E[x]². Propagate the rounding
+                # of both moments through the divisor before judging this row.
+                risk *= 1 + abs(expected[i]) * largest / d
+            reliable &= risk <= 1e-3 * width
+            gap = abs(observed[i] - expected[i])
+            position = f"group={group} sample={i}"
+            if uniform:
+                allowed = min(MATERIAL, risk) if scale != "none" else risk
+                if gap > max(TOL, allowed):
+                    reason = "identical rewards must give zero advantage, rounding is amplified"
+                    findings.append(
+                        Finding("FAIL", "group_baseline", position, 0.0, observed[i], reason)
+                    )
+            elif gap > max(TOL, risk if risk <= 1e-3 * width else 0.0):
+                status = "UNKNOWN" if gap <= risk else "FAIL"
+                reason = "check grouping, scaling and eps"
+                if status == "UNKNOWN":
+                    reason = "float32 cancellation risk"
+                findings.append(
+                    Finding(status, "group_baseline", position, expected[i], observed[i], reason)
+                )
+        informative += reliable
+    return findings, informative
+
+
+def _hint(
+    scored: dict[Any, list[tuple[int, float]]],
+    observed: dict[int, float],
+    rule: tuple[str, float, str, str, int],
+) -> str:
+    """Name a usual convention that the stored advantages do satisfy, if there is one."""
+    for scale in _SCALES:
+        for baseline in ("mean", "leave_one_out"):
+            if scale == "leave_one_out" and baseline != scale:
+                continue
+            for ddof in (1, 0):
+                fits = []
+                for eps in _EPS:
+                    other = (scale, eps, baseline, rule[3], ddof)
+                    if other != rule:
+                        problems, informative = _relation(scored, observed, other)
+                        if informative and not problems:
+                            fits.append(eps)
+                if fits and scale == "none":
+                    return f"consistent with scale=none, baseline={baseline}"
+                if fits:  # rewards this far apart cannot tell nearby constants from each other
+                    span = f"{min(fits):g} to {max(fits):g}" if len(fits) > 1 else f"{fits[0]:g}"
+                    return f"consistent with scale={scale}, eps={span}, baseline={baseline}, ddof={ddof}"
+    return ""
+
+
+def check_arrays(
+    *,
+    rewards: Any,
+    advantages: Any,
+    groups: Any,
+    scale: str,
+    eps: Any,
+    baseline: str = "mean",
+    singleton: str = "zero",
+    ddof: int = 1,
+    mask: Any = None,
+    source: str = "arrays",
+) -> Report:
+    """Check group-baseline advantages stored by any trainer: A = (r - baseline) / divisor.
+
+    rewards holds one score per sample, None where a sample was not scored. advantages holds
+    one value per sample, or [sample][token] values with a mask that marks the response
+    tokens, the others are ignored. groups is a group id per sample or the size of consecutive
+    groups. scale picks the divisor: 1 (none), the group's standard deviation + eps (group),
+    the batch's + eps (batch), or the deviation from each group's own mean over the whole batch
+    + eps (pooled, AReaL). With baseline and scale both leave_one_out, divide by the other
+    scores' standard deviation + eps only when they differ (NeMo RL).
+    eps is the constant the trainer adds: 1e-4 in TRL, 1e-6 in verl,
+    1e-9 in OpenRLHF. A group of one has zero advantage, or the raw score with singleton="raw"
+    (verl).
+    """
+    from .gae import _cell_problem, _cells, _coarse, _finite, _is_num, _plain, _shape
+
+    def unknown(reason: str) -> Report:
+        return Report((Finding("UNKNOWN", "group_input", reason=reason),), "group baseline")
+
+    named = (
+        (scale, _SCALES),
+        (baseline, ("mean", "leave_one_out")),
+        (singleton, ("zero", "raw")),
+    )
+    if any(not isinstance(x, str) or x not in options for x, options in named):
+        return unknown(_CHOICES + ", singleton zero or raw")
+    if scale == "leave_one_out" and baseline != scale:
+        return unknown("scale=leave_one_out needs baseline=leave_one_out")
+    if type(ddof) is not int or ddof not in (0, 1):
+        return unknown("ddof must be 0 or 1")
+    eps = _plain(eps)
+    if not _is_num(eps) or not _finite(eps) or eps < 0:
+        return unknown("eps must be a finite number, zero or more")
+    if coarse := _coarse("advantages", advantages):
+        return unknown(coarse)
+    raw, adv = _plain(rewards), _plain(advantages)
+    shape = _shape(raw)
+    if shape is None or not shape or shape[0] < 1 or len(shape) > 2 or shape[1:] not in ((), (1,)):
+        return unknown("rewards must hold one score per sample")
+    count = shape[0]
+    scores = _cells(raw)
+    groups = _plain(groups)
+    if isinstance(groups, int) and not isinstance(groups, bool):
+        if groups < 1 or count % groups:
+            return unknown("group size does not divide the number of samples")
+        ids: list[Any] = [i // groups for i in range(count)]
+    else:
+        ids = _cells(groups)
+    wide = _shape(adv)
+    tokens = wide is not None and len(wide) == 2 and (wide[1] != 1 or mask is not None)
+    if wide is None or wide[:1] != (count,) or len(wide) > 2 or len(ids) != count:
+        return unknown(f"advantages and groups must match the {count} samples")
+    try:
+        for key in ids:
+            if key is None or (isinstance(key, float) and not math.isfinite(key)):
+                return unknown("a group ID is missing or nonfinite")
+            hash(key)
+    except TypeError:
+        return unknown("group IDs must be hashable")
+    if mask is not None and not tokens:
+        return unknown("a mask needs [sample][token] advantages")
+    marks: Any = _plain(mask) if tokens else None
+    if tokens and (marks is None or _shape(marks) != wide):
+        return unknown("token advantages need a mask of the same shape")
+
+    findings: list[Finding] = []
+    observed: dict[int, float] = {}
+    cells = [] if tokens else _cells(adv)
+    for i in range(count):
+        if tokens:
+            if any(_cell_problem(m, flag=True)[0] for m in marks[i]):
+                return unknown("a response mask must contain only booleans or exact 0/1")
+            inside = [a for a, m in zip(adv[i], marks[i], strict=True) if m]
+        else:
+            inside = [cells[i]]
+        for name, values in (
+            ("rewards", [] if scores[i] is None else [scores[i]]),
+            ("advantages", inside),
+        ):
+            for x in values:
+                status, _ = _cell_problem(x, flag=False)
+                if status:
+                    reason = f"{name} must hold finite numbers"
+                    if status == "UNKNOWN":
+                        return unknown(reason)
+                    return Report(
+                        (Finding("FAIL", "finite", f"sample={i}", reason=reason),), "group baseline"
+                    )
+        if inside:
+            observed[i] = float(inside[0])
+        if any(abs(a - inside[0]) > max(TOL, 2**-22 * abs(inside[0])) for a in inside):
+            reason = "response tokens of one sample must share its advantage"
+            position = f"group={ids[i]} sample={i}"
+            findings.append(Finding("FAIL", "token_broadcast", position, reason=reason))
+    scored: dict[Any, list[tuple[int, float]]] = {}
+    for i, score in enumerate(scores):
+        if score is not None:
+            scored.setdefault(ids[i], []).append((i, float(score)))
+        elif i in observed and abs(observed[i]) > TOL:
+            reason = "sample without a score must have zero advantage"
+            position = f"group={ids[i]} sample={i}"
+            findings.append(Finding("FAIL", "group_baseline", position, 0.0, observed[i], reason))
+    if not scored and not findings:
+        return unknown("no sample has a score")
+    rule = (scale, float(eps), baseline, singleton, ddof)
+    judged, informative = _relation(scored, observed, rule) if scored else ([], 0)
+    findings += judged
+
+    failed = any(f.status == "FAIL" and f.check == "group_baseline" for f in judged)
+    note = _hint(scored, observed, rule) if failed else ""
+    if not findings:
+        if informative:
+            reason = f"{len(observed)} advantages match, {informative} groups tell samples apart"
+            findings.append(Finding("PASS", "group_baseline", reason=reason))
+        else:
+            reason = "no group tells its samples apart, the relation is untested"
+            findings.append(Finding("UNKNOWN", "group_baseline", reason=reason))
+    boundary = (
+        f"{source}, group baseline, samples={count}, groups={len(set(ids))}, scale={scale}"
+        f", eps={eps:g}, baseline={baseline}, singleton={singleton}, ddof={ddof}, abs tol {TOL}"
+    )
+    return Report(tuple(findings), boundary, note)
