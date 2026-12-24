@@ -20,6 +20,7 @@ def offline():
         yield
 
 
+@pytest.mark.pinned
 def test_pinned_source():
     from trl import GRPOTrainer
 
@@ -30,6 +31,8 @@ def test_pinned_source():
     assert hashlib.sha256(source).hexdigest() == expected
 
 
+# The control experiment builds its trainer for the locked releases, so its runs are pinned too.
+@pytest.mark.pinned
 def test_tiny_batch_preserves_leading_zeros(tmp_path):
     from trl import GRPOTrainer
 
@@ -58,6 +61,7 @@ def binary_reward(completions, **kwargs):
     return [float(text == "0000") for text in completions]
 
 
+@pytest.mark.pinned
 def test_loss_boundary():
     from experiments.observe import observe
 
@@ -68,6 +72,7 @@ def test_loss_boundary():
     assert result.step_attempts == result.global_step == 0
 
 
+@pytest.mark.pinned
 def test_optimizer_guard_without_loss_hook(tmp_path):
     from trl import GRPOTrainer
 
@@ -85,6 +90,7 @@ def test_optimizer_guard_without_loss_hook(tmp_path):
     assert parameter_hash(trainer.model) == before
 
 
+@pytest.mark.pinned
 @pytest.mark.parametrize("seed", [23, 41, 97])
 def test_rc01_controls(seed):
     from statistics import mean
@@ -153,6 +159,7 @@ def test_judge_rejects_a_bad_score_even_when_advantage_is_right(bad):
     assert result.affected == ("s",)
 
 
+@pytest.mark.pinned
 @pytest.mark.parametrize("seed", [23, 41, 97])
 def test_zero_weight_monitor_on_pinned_trl(seed):
     from experiments.monitor import compare, ordered_advantages
@@ -162,6 +169,7 @@ def test_zero_weight_monitor_on_pinned_trl(seed):
     assert ordered_advantages(monitored) == pytest.approx([0.5, 0.5, -0.5, -0.5])
 
 
+@pytest.mark.pinned
 def test_separate_process_offline_report(tmp_path):
     import json
     import os

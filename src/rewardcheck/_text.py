@@ -1,13 +1,28 @@
 """Byte-exact text for TRL batches: every UTF-8 byte is one token and nothing is merged."""
 
+import json
 from collections.abc import Callable
 from typing import Any
 
 PAD, EOS = "<pad>", "<eos>"
-Rollout = Callable[[list[str], Any], dict[str, Any]]
+LIMIT = 8192  # UTF-8 bytes per prompt or answer
+# The trainer asks a chat tokenizer for its end of turn. Prompt IDs never come from here.
+TEMPLATE = "{% for m in messages %}{{ m['role'] }}: {{ m['content'] }}\n{% endfor %}"
+Rollout = Callable[[list[Any], Any], dict[str, Any]]
 
 
-def tokenizer() -> Any:
+def canon(prompt: Any) -> str:
+    """Identity of a prompt: the text itself, or one canonical line for chat messages."""
+    if isinstance(prompt, str):
+        return prompt
+    messages = [{k: m[k] for k in sorted(m) if m[k] is not None} for m in prompt]
+    fields = [m.get(k) for m in messages for k in ("role", "content")]
+    if not fields or not all(isinstance(field, str) for field in fields):
+        raise TypeError("Chat prompts need messages with a role and text content")
+    return json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
+
+
+def tokenizer(chat: bool = False) -> Any:
     from tokenizers import Tokenizer, decoders, pre_tokenizers
     from tokenizers.models import BPE
     from transformers import PreTrainedTokenizerFast
@@ -17,12 +32,15 @@ def tokenizer() -> Any:
     core = Tokenizer(BPE(vocab=vocab, merges=[], dropout=None))
     core.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False)
     core.decoder = decoders.ByteLevel()
-    return PreTrainedTokenizerFast(
+    tok = PreTrainedTokenizerFast(
         tokenizer_object=core,
         pad_token=PAD,
         eos_token=EOS,
         clean_up_tokenization_spaces=False,
     )
+    if chat:
+        tok.chat_template = TEMPLATE
+    return tok
 
 
 def _raw_decode(tok: Any, ids: list[int]) -> str:
@@ -55,11 +73,11 @@ def rollout(groups: dict[str, list[str]], tok: Any) -> Rollout:
     if len({tuple(ids) for ids, _ in encoded.values()}) != len(encoded):
         raise ValueError("Prompts collide after tokenization")
 
-    def run(prompts: list[str], trainer: Any) -> dict[str, Any]:
+    def run(prompts: list[Any], trainer: Any) -> dict[str, Any]:
         limit = getattr(trainer, "max_completion_length", None)
         remaining = {prompt: iter(answers) for prompt, (_, answers) in encoded.items()}
         prompt_ids, completion_ids = [], []
-        for prompt in prompts:
+        for prompt in map(canon, prompts):
             ids = next(remaining[prompt], None) if prompt in remaining else None
             if ids is None:
                 raise ValueError("Prompt is unknown or sampled more often than its group size")

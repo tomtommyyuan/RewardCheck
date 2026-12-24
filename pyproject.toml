@@ -40,8 +40,11 @@ module = ["accelerate.*", "numpy.*", "torch.*", "stable_baselines3.*", "tokenize
 ignore_missing_imports = true
 
 [project.optional-dependencies]
+# Only the trainer is named, it brings the torch and transformers releases it supports.
+# The bounds are the oldest releases the compatibility lanes run on. A report says when
+# it ran on a release outside the tested set.
 sb3 = ["stable-baselines3>=2.0.0"]
-trl = ["trl==1.20.0", "transformers==5.27.1", "accelerate==1.16.0", "torch==2.16.0"]
+trl = ["trl>=1.6.0"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/src/rewardcheck/*.py", "/pyproject.toml"]

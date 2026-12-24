@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from .report import Finding, Report
@@ -22,6 +22,9 @@ class Capture:
     monitor: Rows | None
     advantages: list[tuple[Key, float]]
     initial: str
+    # Several weighted score columns: the largest single term and how many were summed.
+    magnitude: float = 0.0
+    terms: int = 1
 
 
 @dataclass
@@ -29,14 +32,16 @@ class _Arm:
     primary: dict[Pos, float | None]
     monitor: dict[Pos, float | None] | None
     adv: dict[Pos, float]
+    magnitude: float = 0.0
+    terms: int = 1
 
 
 def _pos(pos: Pos) -> str:
     return f"group={pos[0]} answer={pos[1]}"
 
 
-def _close(a: float, b: float) -> bool:
-    return a == b or abs(a - b) <= TOL
+def _close(a: float, b: float, extra: float = 0.0) -> bool:
+    return a == b or abs(a - b) <= max(TOL, extra)
 
 
 def _index(groups: Groups) -> dict[Key, Pos] | None:
@@ -94,7 +99,7 @@ def _load(
         return None, found
     values = {pos: value for pos, value in adv.items() if value is not None}
     ok = Finding("PASS", "identity", reason=f"{arm} rows match declared texts")
-    return _Arm(primary, monitor, values), [ok]
+    return _Arm(primary, monitor, values, capture.magnitude, capture.terms), [ok]
 
 
 def _eligible(arm: _Arm, pos: Pos) -> bool:
@@ -105,6 +110,9 @@ def _eligible(arm: _Arm, pos: Pos) -> bool:
 
 def _numeric(arm: _Arm, sizes: list[int], scale: str) -> list[Finding]:
     findings: list[Finding] = []
+    everyone = [(g, a) for g, size in enumerate(sizes) for a in range(size)]
+    scored = [arm.primary[pos] or 0.0 for pos in everyone if _eligible(arm, pos)]
+    wide = _spread(scored, 1)[1] if scored else 0.0  # what scale_rewards="batch" divides by
     for g, size in enumerate(sizes):
         rows = [(g, a) for a in range(size)]
         rewards = {pos: arm.primary[pos] or 0.0 for pos in rows if _eligible(arm, pos)}
@@ -113,13 +121,16 @@ def _numeric(arm: _Arm, sizes: list[int], scale: str) -> list[Finding]:
         spread = 0.0
         if count >= 2:
             spread = math.sqrt(math.fsum((r - mean) ** 2 for r in rewards.values()) / (count - 1))
-        divisor = spread + EPS if scale == "group" else 1.0
+        divisor = {"none": 1.0, "group": spread + EPS, "batch": wide + EPS}[scale]
         expected = {pos: (rewards[pos] - mean) / divisor if pos in rewards else 0.0 for pos in rows}
         testable = rows if count >= 2 else [pos for pos in rows if pos not in rewards]
         # Subtraction of a large common offset can destroy the float32 signal.
-        largest = max(map(abs, rewards.values()), default=0.0)
-        risk = 4 * 2**-23 * largest / divisor
-        bad = [pos for pos in testable if not _close(arm.adv[pos], expected[pos])]
+        largest = max(max(map(abs, rewards.values()), default=0.0), arm.magnitude)
+        risk = 4 * arm.terms * 2**-23 * largest / divisor
+        # Rounding far below the spread of the advantages cannot hide a routing mistake.
+        width = max(expected.values()) - min(expected.values())
+        extra = risk if risk <= 1e-3 * width else 0.0
+        bad = [pos for pos in testable if not _close(arm.adv[pos], expected[pos], extra)]
         for pos in bad:
             if pos in rewards and abs(arm.adv[pos] - expected[pos]) <= risk:
                 findings.append(
@@ -233,14 +244,16 @@ def assess(
     scale_rewards: str,
     monitored: Capture | None = None,
     prefer: tuple[str, int, int] | None = None,
+    source: str = "TRL 1.20.0",
+    weights: str = "primary weight 1",
 ) -> Report:
-    boundary = "TRL 1.20.0 compute_loss entry"
-    if scale_rewards not in ("none", "group"):
-        reason = "only none and group scaling supported"
+    boundary = f"{source} compute_loss entry"
+    if scale_rewards not in ("none", "group", "batch"):
+        reason = "only none, group and batch scaling supported"
         return Report((Finding("UNKNOWN", "advantage", reason=reason),), boundary)
     boundary += (
         f", fixed CPU rollout, loss_type=grpo, sum_then_normalize, beta=0, scale_rewards={scale_rewards}"
-        f", groups={len(groups)}, size={len(next(iter(groups.values()), []))}, primary weight 1, abs tol {TOL}"
+        f", groups={len(groups)}, size={len(next(iter(groups.values()), []))}, {weights}, abs tol {TOL}"
         f", monitor (weight 0) {'tested' if monitored else 'untested'}, preference {'tested' if prefer is not None else 'untested'}"
     )
     index = _index(groups)
@@ -251,7 +264,17 @@ def assess(
     if base is None:
         return Report(tuple(findings), boundary)
     sizes = [len(rows) for rows in groups.values()]
-    findings += _numeric(base, sizes, scale_rewards)
+    numeric = _numeric(base, sizes, scale_rewards)
+    findings += numeric
+    note = ""
+    if None in base.primary.values() and any(f.status == "FAIL" for f in numeric):
+        # Older trainer releases score an abstention as zero instead of leaving the row out.
+        counted = replace(base, primary={pos: r or 0.0 for pos, r in base.primary.items()})
+        if all(f.status != "FAIL" for f in _numeric(counted, sizes, scale_rewards)):
+            note = (
+                "consistent when a row without any score counts as zero in its group, "
+                "seen in TRL 0.29.1 to 1.5.1"
+            )
     if monitored is not None:
         mon, extra = _load(monitored, index, "monitored", "monitor.advantage")
         findings += extra
@@ -270,7 +293,7 @@ def assess(
         findings += _monitoring(base, mon, baseline, monitored)
     if prefer is not None:
         findings.append(_preference(groups, base, prefer))
-    return Report(tuple(findings), boundary)
+    return Report(tuple(findings), boundary, note)
 
 
 # Group baselines stored by any trainer, without a trainer in the loop.

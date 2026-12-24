@@ -3,7 +3,7 @@
 import pytest
 
 from rewardcheck._runner import Unsupported, run
-from rewardcheck._text import decode_batch
+from rewardcheck._text import LIMIT, decode_batch
 
 pytestmark = pytest.mark.trl
 GROUPS = {"标题\n": [" 你好", "hi  "], "P": [" 你好", "003\n"]}
@@ -28,7 +28,7 @@ def test_real_cpu_loss_inputs(seed):
 
 
 def test_overlong_or_unsupported():
-    for groups, scale in [({"p": ["x" * 513, "a"]}, "group"), (GROUPS, "batch")]:
+    for groups, scale in [({"p": ["x" * (LIMIT + 1), "a"]}, "group"), (GROUPS, "median")]:
         with pytest.raises(Unsupported):
             run(groups, [score], scale, lambda *_: None)
 
