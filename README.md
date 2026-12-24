@@ -1,50 +1,41 @@
 <p align="center">
-  <img src="docs/assets/rewardcheck.png" width="144" height="144" alt="A swift in the shape of a check mark">
-</p>
-
-<h1 align="center">RewardCheck</h1>
-
-<p align="center"><strong>The Final Exam for RL Training.</strong></p>
-
-<p align="center">
-  <a href="https://github.com/tomtommyyuan/RewardCheck/actions/workflows/checks.yml"><img src="https://github.com/tomtommyyuan/RewardCheck/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-5865F2" alt="Python 3.10+"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-09876C" alt="Apache-2.0"></a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.png">
+    <img src="docs/assets/wordmark.png" width="520" alt="RewardCheck" title="The Final Exam for RL Training.">
+  </picture>
 </p>
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> ·
-  <a href="docs/README.md">Trainer examples</a> ·
-  <a href="docs/frameworks.md">Frameworks</a> ·
-  <a href="docs/how-it-works.md">How it works</a> ·
-  <a href="docs/validation/README.md">Validation</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#quickstart"><img src="https://img.shields.io/badge/Quickstart-4f55df?style=for-the-badge&logo=python&logoColor=white" alt="Quickstart"></a>
+  <a href="docs/frameworks.md"><img src="https://img.shields.io/badge/Frameworks-087e70?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Frameworks"></a>
+  <a href="docs/README.md"><img src="https://img.shields.io/badge/Examples-36415d?style=for-the-badge&logo=github&logoColor=white" alt="Trainer examples"></a>
+  <a href="docs/validation/README.md"><img src="https://img.shields.io/badge/Validation-2760bb?style=for-the-badge&logo=githubactions&logoColor=white" alt="Validation"></a>
 </p>
 
-**RewardCheck tests how reinforcement learning trainers turn rewards into advantages.** Run it before the first optimizer step or as a regression test in CI.
+# A General-Purpose RL Training Checker
 
-A callback can add a bonus too late. A logging metric with weight zero can change the group average. Both runs can look fine on a reward curve. RewardCheck points to the step or sample where the numbers disagree.
+**RewardCheck** finds silent bugs in reinforcement learning before the first optimizer step. Give it a batch from a robot simulator, a multi-agent game, or an LLM trainer. It pinpoints the step or sample where the trainer's returns or advantages disagree with the recorded rewards.
 
-Bring a short rollout, a group of scored samples, or a scoring function and fixed answers. No GPU, model download or LLM call is required.
+- **Environment-agnostic.** Check a saved rollout without replaying the environment.
+- **Framework-agnostic.** Pass Python lists, NumPy arrays, JAX arrays, or PyTorch tensors.
+- **Algorithm-agnostic.** Checks follow the estimator. PPO, A2C, and MAPPO can share one GAE test.
 
 ## Quickstart
 
-Install from source with Python 3.10 or newer in a virtual environment. The array checks have **no runtime dependencies**.
+The array checks run on **Python 3.10+** with **zero runtime dependencies**. No GPU or LLM calls required.
 
 ```bash
-git clone https://github.com/tomtommyyuan/RewardCheck.git
-cd RewardCheck
-python -m pip install .
+python -m pip install git+https://github.com/tomtommyyuan/RewardCheck.git
 ```
 
-Suppose a three-step episode pays `[1, 2, 3]`. With zero value estimates and `gamma = gae_lambda = 1`, the advantages are the remaining rewards summed at each step, `[6, 5, 3]`. Now a callback adds a bonus to the middle reward.
+A callback adds a bonus **after** the trainer computes advantages. Can you spot the stale value?
 
 ```python
 from rewardcheck.gae import check_arrays
 
 report = check_arrays(
-    rewards=[1, 3, 3],     # The bonus is in the log.
-    advantages=[6, 5, 3],  # The trainer computed these before the bonus.
+    rewards=[1, 3, 3],     # The middle reward went from 2 to 3.
+    advantages=[6, 5, 3],  # Still based on [1, 2, 3].
     values=[0, 0, 0],
     dones=[False, False, True],
     gamma=1.0,
@@ -57,48 +48,45 @@ print(report.findings[0])
 FAIL gae_local env=0 t=1 expected=6 observed=5 delta=-1 check reward timing and episode boundaries
 ```
 
-At step 1 the stored reward is 3 and the next advantage is 3. The trainer recorded 5. RewardCheck checks each step against its immediate neighbors, so the failure points straight to the middle step.
+At step 1, the reward and the next advantage sum to **6**. The trainer stored **5**. Apply the bonus before computing advantages, rerun with `[7, 6, 3]`, and keep `assert report.ok, report` in CI.
 
-Apply the bonus **before** computing advantages. Change `advantages` to `[7, 6, 3]` and run again. Keep `assert report.ok, report` in your test to catch a regression.
+<details>
+<summary><strong>GRPO example · A zero-weight metric changes every advantage</strong></summary>
 
-## Choose a check
+In the [TRL example](examples/test_grpo.py), the grader skips the last answer. A format metric gives it a score of zero. In the tested TRL releases, that score makes the answer count toward the group statistics, even though the metric has zero weight.
 
-| What you have | Use | What it checks |
-|---|---|---|
-| A rollout with value estimates | [`gae.check_arrays`](docs/frameworks.md#advantages-from-a-value-function) | Generalized advantage estimation (GAE) or returns across episode boundaries, time limits and padding |
-| Scores and advantages for grouped samples | [`grpo.check_arrays`](docs/frameworks.md#advantages-from-a-group-baseline) | Advantages under your grouping, normalization and leave-one-out rules |
-| A Stable-Baselines3 model factory | [`sb3.check_gae`](docs/README.md#stable-baselines3) | Raw advantages after your callbacks finish one rollout |
-| A TRL reward function | [`trl.check_grpo`](docs/README.md#trl) | Scores and answer identities against the advantages reaching a local GRPO trainer's loss function |
-
-The [framework guide](docs/frameworks.md) maps training buffers to arguments for CleanRL, PureJaxRL, MAPPO, Tianshou, verl, OpenRLHF, NeMo RL and more. You can use the array checks with your own training loop too.
-
-## When a zero-weight metric changes training
-
-In the [GRPO example](examples/test_grpo.py), the grader skips the last answer. Adding a format metric gives that answer a score of zero. Even at weight zero, the metric makes the answer count toward the group statistics in the tested TRL releases.
-
-| Answer | Grader | Advantage before | With metric |
+| Answer | Grader | Original advantage | With metric |
 |---|---:|---:|---:|
 | `"4"` | 1 | +0.577 | +0.866 |
 | `" 04\n"` | 1 | +0.577 | +0.866 |
 | `"3"` | 0 | −1.155 | −0.866 |
 | `"unsure"` | `None` | 0 | **−0.866** |
 
-All four advantages changed. Make the metric return `None` wherever the grader abstains, then [rerun the test](docs/README.md#trl). RewardCheck checks eligibility and the measured change in advantages separately.
+Return `None` from the metric wherever the grader abstains. [Run the example](docs/README.md#trl) to see RewardCheck verify both sample eligibility and the resulting advantages.
 
-## What a pass means
+</details>
 
-Only **PASS** makes `report.ok` true. **FAIL** identifies a contradiction. **UNKNOWN** means the evidence or precision is insufficient. **ERROR** means the check could not run safely or the inputs were invalid. [Read a report](docs/README.md#read-a-report) for next steps.
+## Use your own trainer
 
-A pass covers the batch and calculation you checked. A mathematically consistent grader can still prefer the wrong answer. You can [declare a preference](docs/README.md#test-a-preference). Gradients, convergence and policy quality remain outside the check.
+The [framework guide](docs/frameworks.md) maps training buffers to arguments for CleanRL, PureJaxRL, MAPPO, Tianshou, verl, OpenRLHF, NeMo RL, and more.
 
-- [How it works](docs/how-it-works.md) explains the equations and where each adapter stops.
-- [Validation](docs/validation/README.md) covers 57 CPU configurations, V100 checks and 12 internal blind cases.
-- [CPU timings](docs/benchmarks/README.md) include all 40 samples and the installation costs.
+| Start with | Entry point | What it checks |
+|---|---|---|
+| A rollout with value estimates | [`gae.check_arrays`](docs/frameworks.md#advantages-from-a-value-function) | GAE and returns across episode boundaries, time limits, and padding |
+| Grouped samples | [`grpo.check_arrays`](docs/frameworks.md#advantages-from-a-group-baseline) | GRPO and RLOO baselines, scaling, and token masks |
+| A Stable-Baselines3 model factory | [`sb3.check_gae`](docs/README.md#stable-baselines3) | Raw advantages after your rollout callbacks run |
+| A TRL reward function | [`trl.check_grpo`](docs/README.md#trl) | Scores for fixed answers against the advantages entering the GRPO loss |
+
+### What a pass means
+
+Only **PASS** makes `report.ok` true. [Read a report](docs/README.md#read-a-report) to distinguish a failed check from missing evidence or an execution error.
+
+A pass covers the batch and estimator you checked. Current checks cover generalized advantage estimation (GAE), λ-returns, and group baselines. [V-trace and off-policy targets](docs/frameworks.md#not-covered), gradients, and policy quality are outside that scope.
+
+[How it works](docs/how-it-works.md) · [57 CPU configurations and CUDA checks](docs/validation/README.md) · [CPU timings](docs/benchmarks/README.md) · [CI](https://github.com/tomtommyyuan/RewardCheck/actions/workflows/checks.yml)
 
 ## Contributing
 
-Start with [one regression test](CONTRIBUTING.md#run-your-first-test) or [request support for a framework](https://github.com/tomtommyyuan/RewardCheck/issues/new/choose). See the [changelog](CHANGELOG.md) for recent changes.
+Have a training bug that RewardCheck should catch? [Share a minimal example](https://github.com/tomtommyyuan/RewardCheck/issues/new/choose) with synthetic data, or [add a regression test](CONTRIBUTING.md#write-a-regression-test).
 
-## License
-
-RewardCheck is licensed under the [Apache License 2.0](LICENSE).
+[Contributing guide](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Apache License 2.0](LICENSE)
