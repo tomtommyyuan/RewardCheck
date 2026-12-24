@@ -1,0 +1,23 @@
+name: Framework support
+description: Request coverage for a trainer, release or training configuration.
+body:
+  - type: input
+    id: framework
+    attributes:
+      label: Which framework and algorithm do you use?
+      description: Include the version or upstream commit if known.
+      placeholder: Stable-Baselines3 2.7.0 with DQN
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: What should RewardCheck catch?
+      description: Describe a training error and how you would recognize a correct result.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Where can you read the training signal?
+      description: A link to upstream code or a small synthetic example helps. Omit private data and credentials.

@@ -1,14 +1,9 @@
-## What can a user now check?
+## What changed and why?
 
-## Evidence
+<!-- Link the issue if there is one. Mention any changes to framework coverage or limitations. -->
 
-- Observation point, framework version and CPU platform
-- Healthy input, fault before capture, precise affected positions and repair
-- Missing evidence and stop-guard behavior
-- Commands run and any unverified combinations
+## How did you verify it?
 
-## Scope
-
-- [ ] I used synthetic or approved inputs and checked reports for private data.
-- [ ] I kept framework dependencies optional and measured package line count.
-- [ ] I described changes to the support boundary and any remaining limitations.
+<!-- List commands, results and relevant versions. Flag anything you couldn't test. -->
+<!-- For a new check, show a healthy input, the fault it catches and when it returns UNKNOWN. -->
+<!-- Use synthetic examples. Remove private prompts, local paths and credentials. -->

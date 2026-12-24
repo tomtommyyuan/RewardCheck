@@ -1,0 +1,22 @@
+name: Bug report
+description: Report an unexpected finding, a missed fault or a crash.
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Compare the expected and actual results. Include the status and affected positions if available.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: Share a small script or steps with synthetic data. Remove private prompts, local paths and credentials.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the RewardCheck version or commit, Python, OS, device and any relevant trainer versions.

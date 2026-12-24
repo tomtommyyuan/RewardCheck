@@ -1,19 +1,59 @@
 # Contributing to RewardCheck
 
-Start with a small falsifiable case. Say what information exists at the observation point, what must remain invariant, and what would make the result unknowable. Keep the trainer-specific logic near the two entry points. The result types and numerical checks use the standard library.
+A useful bug report can be as small as a few rewards and one unexpected advantage.
+Use synthetic data and remove private prompts, file paths and credentials from reports.
+For sensitive issues, follow the [security reporting guide](SECURITY.md).
 
-## Reproduce the checks
+- **Report a bug.** Include a runnable example, the result you expected and what you saw.
+- **Request a framework.** Check the [framework guide](docs/frameworks.md) first. Tell us which
+  trainer computes the signal and where you can read it.
+- **Improve the docs.** Try the affected example and open a pull request with the correction.
 
-Use Python 3.11 and uv from the repository root. Each trainer gets a separate environment. The base lane imports no training framework.
+## Run your first test
+
+From the repository root, use [uv](https://docs.astral.sh/uv/) and Python 3.11 to match
+[CI](.github/workflows/checks.yml). The base environment needs no training framework or GPU.
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python --group dev
 uv pip install --python .venv/bin/python --no-deps -e .
+.venv/bin/python -m pytest -q tests/test_gae.py::test_reward_changed_after_gae_is_one_violation
+```
+
+This [test](tests/test_gae.py) changes one reward after a reference calculation produces
+the advantages. The test passes when RewardCheck reports exactly one `FAIL` at `env=0 t=6`.
+
+Use the same environment to run the full base checks.
+
+```bash
 .venv/bin/python scripts/verify.py base
 ```
 
-For a trainer lane, choose `lane=sb3` or `lane=trl` in the following shell block. macOS commands target Apple Silicon. Linux locks are for CPU wheels on arm64 and x86-64.
+This runs Ruff, strict mypy and the base tests. It also checks the 2,200-line limit for
+Python code in `src/rewardcheck`. Use only the standard library for numerical checks and report
+types. Keep optional framework imports in the adapters.
+
+## Write a regression test
+
+Start with [how the checks work](docs/how-it-works.md). Identify where the trainer exposes
+the data and what you can compute independently at that point.
+
+1. Show that a healthy batch passes. Include legal row permutations where order can vary.
+2. Introduce one fault before capture. Assert the exact positions affected, then repair the
+   input and check that it passes again.
+3. Show when the evidence is insufficient. For example, a fully masked group batch should
+   return `UNKNOWN`.
+
+If you move an adapter's observation point, check that the optimizer cannot step, model
+parameters stay unchanged and cleanup runs on both success and failure. See the
+[SB3](tests/test_sb3_safety.py) and [TRL](tests/test_trl_safety.py) tests.
+
+## Run a trainer in isolation
+
+Set `lane=sb3` for Stable-Baselines3 or `lane=trl` for TRL. Each trainer uses its own
+environment and hashed dependencies. The locks target Linux on x86-64 or arm64 and
+macOS on Apple Silicon.
 
 ```bash
 lane=sb3
@@ -22,37 +62,42 @@ case "$(uname -s)-$lane" in
   Darwin-trl) lock=experiments/requirements-macos-arm64.txt ;;
   Linux-*) lock=requirements/$lane-linux.txt ;;
 esac
-python_path=".venv-$lane/bin/python"
+py=".venv-$lane/bin/python"
 uv venv --python 3.11 ".venv-$lane"
-uv pip install --python "$python_path" --torch-backend cpu --only-binary :all: --require-hashes -r "$lock"
-uv pip install --python "$python_path" --no-deps -e .
-"$python_path" scripts/verify.py "$lane"
+uv pip install --python "$py" --torch-backend cpu --only-binary :all: --require-hashes -r "$lock"
+uv pip install --python "$py" --no-deps -e .
+"$py" scripts/verify.py "$lane"
 ```
 
-The wrapper runs the selected tests, rejects skips and runs the matching public example. Base also checks Ruff formatting and linting, strict mypy, and the 2,200-line ceiling for all Python in the package. The [workflow](.github/workflows/checks.yml) isolates the three jobs and disables networking for their test commands. To run a subset directly use `python -m pytest -q -m sb3` or `python -m pytest -q -m trl` with that lane's interpreter. The default pytest selection excludes both trainers and the upstream lanes.
-
-```bash
-uv build
-.venv/bin/python scripts/check_dist.py
-```
-
-Distribution checks use temporary environments and may need network access to install build tools. [Blind replay](docs/validation/README.md) and [timings](docs/benchmarks/README.md) are separate from routine CI.
+The trainer checks run the selected tests and the matching [example](examples). All three
+CI jobs reject skipped tests. For a shorter run, use `"$py" -m pytest -q -m "$lane"` in
+the same shell. Plain `pytest` selects only the base tests.
 
 ## Check against upstream code
 
-[scripts/compat.py](scripts/compat.py) builds one environment per lane in `.compat/` and runs the matching tests against released trainers and pinned source checkouts. The first run of a lane needs uv, git and network access. A lane fails on any skipped test. On Linux arm64 the rl_games and Sample Factory lanes build native extensions and import OpenCV, so they also need gcc, g++ and libGL.
+[The compatibility script](scripts/compat.py) creates a separate environment in `.compat/`
+for each selection. It pins the trainer release or source commit and prints the resolved
+dependency versions. The first run needs uv, Git and network access.
 
 ```bash
-.venv/bin/python scripts/compat.py               # list the lanes
-.venv/bin/python scripts/compat.py sb3 trl       # every tested SB3 and TRL release
-.venv/bin/python scripts/compat.py skrl agents   # single lanes
-.venv/bin/python scripts/compat.py purejaxrl mappo nemo_rl
-.venv/bin/python scripts/compat.py all
+.venv/bin/python scripts/compat.py            # List available environments
+.venv/bin/python scripts/compat.py skrl       # Run one framework
+.venv/bin/python scripts/compat.py sb3 trl    # Run both release matrices
 ```
+
+Use `all` to run the entire matrix. A skipped test fails its environment. On Linux arm64,
+rl_games and Sample Factory also need gcc, g++ and libGL.
+
+To add a framework, pin its version in the script and exercise its own training code in
+[tests/compat](tests/compat). See the [skrl example](tests/compat/test_skrl.py). Document the
+array mapping in the [framework guide](docs/frameworks.md). For SB3 or TRL releases,
+verify the matching tests before expanding `TESTED` in [sb3.py](src/rewardcheck/sb3.py)
+or [_runner.py](src/rewardcheck/_runner.py). Recheck upstream source digests when updating locks.
 
 ### CUDA checks
 
-The hardware tests run separately from the CPU matrix. On a CUDA node with a matching driver, use a fresh environment. This combination was tested on a V100.
+On a CUDA host with a compatible driver, use a separate environment. The following
+versions were tested on a V100.
 
 ```bash
 uv venv --python 3.11 .venv-cuda
@@ -63,17 +108,20 @@ uv pip install --python "$py" --no-deps -e .
 "$py" -m pytest -q -m compat tests/compat/test_cuda.py
 ```
 
-The [CUDA tests](tests/compat/test_cuda.py) require on-device policy values and exercise GAE and GRPO with CUDA tensors. The TRL trainer itself stays on CPU.
+The [CUDA tests](tests/compat/test_cuda.py) verify on-device policy values for PPO, A2C
+and RecurrentPPO and exercise the GAE and GRPO array checks with CUDA tensors. The TRL
+trainer runs on CPU.
 
-### Adding a trainer
+## Open a pull request
 
-A release enters `TESTED` in [sb3.py](src/rewardcheck/sb3.py) or [_runner.py](src/rewardcheck/_runner.py) after its lane passes. A new trainer gets a file in [tests/compat](tests/compat) and a lane with pinned versions. The file runs the trainer's own code, expects a pass on a healthy rollout and expects the exact coordinate of a planted fault. Add its row to the [framework page](docs/frameworks.md).
+Describe the change, include the commands you ran and flag any untested configurations.
+For packaging changes, start with an empty `dist/` and verify both distributions in clean
+environments. Installing build tools may need network access.
 
-## A useful change includes
+```bash
+uv build
+.venv/bin/python scripts/check_dist.py
+```
 
-- A minimal healthy input, an intervention before the observer, a repair and a case with insufficient evidence.
-- An expectation computed independently of the trainer. Verify precise coordinates and check that legal row permutations still pass.
-- A stop-guard test if the observation point changes. Check cleanup, parameter digests and privacy on success and failure.
-- The pinned versions and CPU results. Recheck upstream source digests before updating locks. Keep test data synthetic and leave raw user text, absolute paths and credentials out of reports.
-
-Read [how the checks work](docs/how-it-works.md) before changing a numerical rule or observation point.
+[Blind replay](docs/validation/README.md) and [CPU benchmarks](docs/benchmarks/README.md)
+run separately from routine CI.
