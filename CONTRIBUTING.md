@@ -30,7 +30,7 @@ Use the same environment to run the full base checks.
 .venv/bin/python scripts/verify.py base
 ```
 
-This runs Ruff, strict mypy and the base tests. It counts all Python source lines, with a budget of 4,800 for the core package and CLI
+This runs Ruff, strict mypy and the base tests. It counts all Python source lines, with a budget of 5,100 for the core package and CLI
 (including the first-rollout adapters) and 4,150 for
 `src/rewardcheck/parity`. Use only the standard library for numerical checks and report
 types. Keep optional framework imports in the adapters.
@@ -96,6 +96,8 @@ rl_games and Sample Factory also need gcc, g++ and libGL.
 
 The parity adapters run against upstream code in `verl`, `verl_capture` and `slime`. The second
 one applies [the capture patch](patches/verl-capture.patch) to the verl commit it was written for.
+`backward` needs no trainer. It compares [reduction records](docs/gradient-accumulation.md) with
+real PyTorch backward calls on accumulated microbatches and on two CPU Gloo processes.
 
 To add a framework, pin its version in the script and exercise its own training code in
 [tests/compat](tests/compat). See the [skrl example](tests/compat/test_skrl.py). Document the
