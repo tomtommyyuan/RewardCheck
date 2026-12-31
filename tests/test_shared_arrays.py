@@ -88,7 +88,29 @@ def test_numpy_strides_match_independent_reference():
     ]
     for x, y in product(views, repeat=2):
         assert _shared(x, y) == np.shares_memory(x, y), (x.shape, y.shape)
+        assert _shared(x.data, y) == np.shares_memory(x, y)
+        assert _shared(x.data.toreadonly(), y.data) == np.shares_memory(x, y)
     assert _shared(torch.from_numpy(base[1:]), base[:-1])
+
+
+def test_memoryviews_follow_the_exporter_through_slices():
+    data = bytearray([1, 0, 1, 0])
+    row = memoryview(data)
+    assert _shared([row[1:]], [memoryview(data)[:-1].toreadonly()])
+    assert not _shared(row, memoryview(data.copy()))
+    assert not _shared(row, row[:0])
+
+
+@pytest.mark.sb3
+def test_buffer_without_address_cannot_establish_independence_from_cpu_arrays():
+    import numpy as np
+    import torch
+
+    data = bytearray([1, 0, 1, 0])
+    row = memoryview(data).toreadonly()
+    for array in (np.frombuffer(data, dtype=np.uint8), torch.frombuffer(data, dtype=torch.uint8)):
+        assert _shared(array, row)
+        assert _shared([row], array)
 
 
 @pytest.mark.sb3

@@ -31,7 +31,8 @@ report.assert_ok(require=("chosen_legal", "mask_match", "forbidden_mass"))
 Capture the effective mask used by the constraint stage and the distribution after
 all sampler transforms. When every action is disabled, declare an allowed fallback
 with `fallback={row_id: action_index}` and capture the mask and distribution after
-the fallback is applied. Keep rejected speculative drafts out of the accepted rows.
+the fallback is applied. The index can be a Python integer or a NumPy integer
+such as the result of `np.argmax`. Keep rejected speculative drafts out of the accepted rows.
 
 Use `forbidden_mass` if the sampler can sum probability over the independently
 forbidden actions during capture. Use `atol` to set the allowed forbidden mass and
@@ -41,6 +42,10 @@ checks also makes its evidence mandatory.
 
 Keep the rule storage separate from the chosen actions, effective masks and
 probability evidence. Overlapping views leave the affected check `UNKNOWN`.
+For example, `rules.data` is a view of the NumPy rules array, even if made
+read-only. A `memoryview` is checked against its exporting array, so slicing
+after export can give a conservative `UNKNOWN`. The same applies when a raw
+buffer cannot be located relative to a CPU array.
 A missing value cannot hide a known forbidden action or a conflicting mask bit.
 A pass covers legality and forbidden mass for the supplied row order. Swapping
 distributions between rows with identical legal sets can go undetected. Retain
@@ -50,9 +55,11 @@ request IDs and token positions at capture time to check the join independently.
 
 By default the allowed forbidden mass is zero and the probability sum may differ
 from one by up to `1e-6`. The report lists both problems if both limits are exceeded.
-For FP16 or BF16 probability tensors, a normalization gap explainable by rounding
+For FP16 or BF16 probabilities, a normalization gap explainable by rounding
 each recorded value by half a unit in its last place gives `UNKNOWN`. The assertion
-still blocks. Converting to Python lists before checking discards the dtype.
+still blocks. Only values with a recorded half-precision dtype contribute to the
+rounding allowance. For a NumPy row, `list(row)` retains scalar dtypes while
+`row.tolist()` converts the values to Python numbers.
 
 Prefer capturing the distribution before rounding or accumulating forbidden
 mass in high precision at the sampler. Calibrate `sum_atol` on clean distributions
@@ -65,6 +72,9 @@ covers this example and leaves the forbidden mass limit at zero.
 Declare each optimizer's groups in index order using names from the model. Any alias
 covers the same parameter object. Declare intentional sharing in each optimizer that
 owns the parameter. Within one optimizer, register the parameter exactly once.
+Give each optimizer object a single name. Listing one Adam instance as both
+`actor` and `critic` fails `ownership` and leaves its `update_counts` at `UNKNOWN`
+because both names read the same counter.
 
 ```python
 import torch
@@ -89,8 +99,9 @@ report.assert_ok(require=("ownership", "duplicate_registration", "missing_regist
 ```
 
 Parameters with `requires_grad=False` are frozen. Pass additional aliases in `frozen`
-if the training configuration freezes them separately. With a flattened or sharded
-optimizer, provide a capture with original parameter identities to verify ownership.
+if the training configuration freezes them separately. When the model or optimizer
+uses flattened or sharded parameters, capture the original parameter identities.
+Ownership that depends on a missing mapping remains `UNKNOWN`.
 
 For optional dynamic coverage, run an update on an isolated copy. Capture actual
 parameter-level step deltas and supply them as `observed_steps` keyed by
@@ -104,8 +115,9 @@ counts. Read the relevant optimizer's counters or instrument parameter-level
 updates to distinguish them. To verify frozen values, pass independent copies in
 `before` and `after` keyed by parameter name, then require `frozen_values`.
 
-A plain `model.state_dict()` can change in place during training. Take detached
-clones before the update and again afterward. The following example runs one
+A plain `model.state_dict()` or a view such as `weight.detach().numpy().data`
+on CPU can change in place during training. Take detached clones before the
+update and again afterward. The following example runs one
 Adam step on a disposable model and reads the parameter's own counter.
 
 ```python
@@ -137,6 +149,8 @@ report.assert_ok(require=("ownership", "update_counts", "frozen_values"))
 
 Dense snapshots must match the original parameter shape. The checker compares
 large dense tensors in blocks and reports the first changed element in row-major
-order. Sparse or unmaterialized snapshots give `UNKNOWN` for `frozen_values`.
+order. A definite change fails even if an earlier cell contains NaN. If no
+change can be shown, missing or nonfinite values leave `frozen_values` at
+`UNKNOWN`. Sparse or unmaterialized snapshots also give `UNKNOWN`.
 A model with no parameters and an optimizer with only empty slots cannot
 establish registration coverage.

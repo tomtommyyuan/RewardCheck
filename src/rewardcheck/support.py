@@ -8,7 +8,7 @@ from collections.abc import Hashable, Mapping
 from dataclasses import replace
 from typing import Any, ClassVar
 
-from ._arrays import _cell_problem, _half_kind, _logged, _plain, _shared
+from ._arrays import _cell_problem, _Half, _logged, _plain, _shared
 from .report import Finding, _CoverageReport
 
 _CHOSEN = "chosen_legal"
@@ -25,8 +25,8 @@ class Result(_CoverageReport):
     }
 
 
-def _rows(value: Any, size: int) -> Any:
-    rows = _plain(value)
+def _rows(value: Any, size: int, *, logged: bool = False) -> Any:
+    rows = _logged(value) if logged else _plain(value)
     return rows if isinstance(rows, (list, tuple, range)) and len(rows) == size else [None] * size
 
 
@@ -44,7 +44,7 @@ def _mask(row: Any, check: str, where: str) -> tuple[_Mask, Finding | None]:
 
 
 def _distribution(
-    row: Any, allowed: _Mask, where: str, atol: float, sum_atol: float, precision: str
+    row: Any, allowed: _Mask, where: str, atol: float, sum_atol: float
 ) -> list[Finding]:
     if not isinstance(row, (list, tuple)) or not row:
         return [Finding("UNKNOWN", _MASS, where, reason="record a probability row")]
@@ -74,15 +74,13 @@ def _distribution(
     issues = []
     if delta > sum_atol or (aligned and missing is None and -delta > sum_atol):
         status, reason = "FAIL", "probabilities must sum to one"
-        if precision:
-            bound = math.fsum(
-                _logged(p, precision).half_step(-delta) for p in known if p or delta < 0
-            )
-            if abs(delta) <= sum_atol + bound:
-                status, reason = (
-                    "UNKNOWN",
-                    f"{precision} rounding could explain the normalization gap",
-                )
+        # Only cells that still carry a half-precision dtype contribute rounding error.
+        bound = math.fsum(
+            p.half_step(-delta) for p in known if isinstance(p, _Half) and (p or delta < 0)
+        )
+        if abs(delta) <= sum_atol + bound:
+            precision = "/".join(sorted({p.dtype for p in known if isinstance(p, _Half)}))
+            status, reason = "UNKNOWN", f"{precision} rounding could explain the normalization gap"
         issues.append(Finding(status, _MASS, where, 1, total, reason))
     if not aligned:
         return issues or [
@@ -175,8 +173,9 @@ def check_arrays(
     valid_keys = [key if _valid_id(key) else None for key in keys]
     counts = Counter(valid_keys)
     rules = _rows(allowed, len(keys))
-    columns = {check: _rows(value, len(keys)) for check, value in evidence.items()}
+    columns = {}
     for check, value in evidence.items():
+        columns[check] = _rows(value, len(keys), logged=check == _MASS)
         if value is not None and _shared(allowed, value):
             findings.append(
                 Finding("UNKNOWN", check, reason="capture rules and sampler data independently")
@@ -187,7 +186,7 @@ def check_arrays(
         if key is not None and counts[key] == 1:
             rule, issue = _mask(rules[i], _CHOSEN, where)
             if fallback is not None and not any(rule):
-                action = fallback.get(key)
+                action = _plain(fallback.get(key))
                 if (
                     isinstance(action, int)
                     and not isinstance(action, bool)
@@ -206,10 +205,7 @@ def check_arrays(
         if _MASK in columns:
             row.append(_compare_mask(columns[_MASK][i], rule, where))
         if probabilities is not None:
-            precision = _half_kind(probabilities)
-            if isinstance(probabilities, (list, tuple)) and len(probabilities) == len(keys):
-                precision = _half_kind(probabilities[i])
-            row.extend(_distribution(columns[_MASS][i], rule, where, atol, sum_atol, precision))
+            row.extend(_distribution(columns[_MASS][i], rule, where, atol, sum_atol))
         elif forbidden_mass is not None:
             row.append(_check_mass(columns[_MASS][i], where, atol))
 

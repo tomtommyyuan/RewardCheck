@@ -212,3 +212,76 @@ def test_gross_half_precision_normalization_failure_cannot_hide_behind_rounding(
     row = torch.tensor([0.25, 0.25], dtype=torch.float16)
     report = support.check_arrays(ids=[0], chosen=[0], allowed=[[1, 1]], probabilities=[row])
     assert report.coverage["forbidden_mass"] == "FAIL"
+
+
+@pytest.mark.sb3
+def test_array_data_is_not_an_independent_sampler_mask():
+    import numpy as np
+
+    rules = np.array([[1, 0]], dtype=np.int32)
+    args = {"ids": [0], "chosen": [0], "allowed": rules}
+    for mask in (rules.data, rules.data.toreadonly()):
+        report = support.check_arrays(**args, applied_mask=mask)
+        assert report.coverage["chosen_legal"] == "PASS"
+        assert report.coverage["mask_match"] == "UNKNOWN"
+    support.check_arrays(**args, applied_mask=rules.copy().data).assert_ok(require=("mask_match",))
+    conflict = support.check_arrays(**args, applied_mask=rules[:, ::-1].data)
+    assert conflict.coverage["mask_match"] == "FAIL"
+
+
+@pytest.mark.sb3
+def test_unsupported_buffer_formats_cannot_certify_sampler_evidence():
+    import numpy as np
+
+    rules = np.array([[1, 0]], dtype=np.float16)
+    report = support.check_arrays(
+        ids=[0], chosen=[0], allowed=rules, applied_mask=rules.data, probabilities=rules.data
+    )
+    assert report.coverage == {
+        "chosen_legal": "PASS",
+        "mask_match": "UNKNOWN",
+        "forbidden_mass": "UNKNOWN",
+    }
+
+
+@pytest.mark.sb3
+def test_fallback_accepts_numpy_action_indices_but_never_coerces_invalid_ones():
+    import numpy as np
+
+    action = np.argmax([0.1, 0.9])
+    args = {"ids": [2], "chosen": [action], "allowed": [[0, 0]]}
+    support.check_arrays(
+        **args, fallback={2: action}, applied_mask=[[0, 1]], probabilities=[[0, 1]]
+    ).assert_ok(require=("chosen_legal", "mask_match", "forbidden_mass"))
+    for invalid in (np.bool_(True), np.float32(1), np.int64(-1), np.uint64(2)):
+        report = support.check_arrays(**args, fallback={2: invalid})
+        assert report.coverage["chosen_legal"] == "FAIL"
+
+
+@pytest.mark.sb3
+def test_scalar_lists_retain_precision_and_still_expose_forbidden_mass():
+    import numpy as np
+    import torch
+
+    thirds = np.full(3, 1 / 3, dtype=np.float16)
+    bf16 = torch.full((3,), 1 / 3, dtype=torch.bfloat16)
+    rows = [list(thirds), tuple(bf16), [thirds[0], bf16[1], 1 / 3]]
+    for row in rows:
+        args = {"ids": [0], "chosen": [0], "probabilities": [row]}
+        report = support.check_arrays(**args, allowed=[[1, 1, 1]])
+        assert report.coverage["forbidden_mass"] == "UNKNOWN"
+        assert "rounding could explain" in str(report)
+        leak = support.check_arrays(**args, allowed=[[1, 1, 0]])
+        assert leak.coverage["forbidden_mass"] == "FAIL"
+        assert "forbidden mass exceeds tolerance" in str(leak)
+
+
+@pytest.mark.sb3
+def test_only_rounded_cells_contribute_to_normalization_uncertainty():
+    import numpy as np
+
+    args = {"ids": [0], "chosen": [0], "allowed": [[1, 1]]}
+    # FP16 at 0.25 allows a deficit of 2**-13. A plain float gets no FP16 allowance.
+    for other, status in [(0.7499, "UNKNOWN"), (0.7498, "FAIL")]:
+        report = support.check_arrays(**args, probabilities=[(np.float16(0.25), other)])
+        assert report.coverage["forbidden_mass"] == status

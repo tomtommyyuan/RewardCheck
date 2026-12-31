@@ -71,6 +71,41 @@ def test_flat_parameter_without_mapping_is_unknown():
         report.assert_ok(require=("ownership",))
 
 
+@pytest.mark.parametrize("marker", [{"_is_flat_param": True}, {"ds_id": 0}])
+def test_opaque_model_cannot_disprove_original_optimizer_slots(marker):
+    model = Model()
+    original = model.encoder
+    model.encoder = SimpleNamespace(requires_grad=True, **marker)
+    args = {
+        "model": model,
+        "expected_groups": {"adam": [("original", "lora")]},
+    }
+    report = optimizer.check_parameters(**args, optimizers={"adam": groups([original, model.lora])})
+    assert report.status == report.coverage["ownership"] == "UNKNOWN"
+    assert any(f.check == "ownership" and "slot=0" in f.position for f in report.findings)
+
+    report = optimizer.check_parameters(**args, optimizers={"adam": groups([original, model.base])})
+    assert report.coverage["frozen_registration"] == "FAIL"
+    assert report.coverage["missing_registration"] == "FAIL"
+    assert report.coverage["ownership"] == "FAIL"
+    assert [
+        f.position for f in report.findings if f.status == "FAIL" and f.check == "ownership"
+    ] == ["optimizer=adam group=0 parameter=base"]
+
+
+def test_ordinary_model_rejects_a_foreign_optimizer_slot():
+    model = Model()
+    report = optimizer.check_parameters(
+        model=model,
+        optimizers={"adam": groups([model.encoder, model.lora, object()])},
+        expected_groups={"adam": [("actor.encoder", "lora")]},
+    )
+    assert report.coverage["ownership"] == "FAIL"
+    assert [f.position for f in report.findings if f.status == "FAIL"] == [
+        "optimizer=adam group=0 slot=2"
+    ]
+
+
 def test_step_evidence_and_frozen_values_are_independent():
     model = Model()
     args = {
@@ -171,6 +206,72 @@ def test_empty_optimizer_group_supplies_no_registration_evidence():
     assert report.coverage["ownership"] == report.coverage["missing_registration"] == "UNKNOWN"
 
 
+def test_optimizer_aliases_do_not_hide_an_independent_step_failure():
+    model = Model()
+    shared = groups([model.encoder])
+    report = optimizer.check_parameters(
+        model=model,
+        optimizers={"actor": shared, "critic": shared, "head": groups([model.lora])},
+        expected_groups={
+            "actor": [("actor.encoder",)],
+            "critic": [("critic.encoder",)],
+            "head": [("lora",)],
+        },
+        expected_steps={
+            ("actor", "actor.encoder"): 1,
+            ("critic", "critic.encoder"): 0,
+            ("head", "lora"): 1,
+        },
+        observed_steps={
+            ("actor", "actor.encoder"): 1,
+            ("critic", "critic.encoder"): 1,
+            ("head", "lora"): 0,
+        },
+    )
+    assert report.coverage["ownership"] == report.coverage["update_counts"] == "FAIL"
+    assert [
+        f.position for f in report.findings if f.check == "update_counts" and f.status == "FAIL"
+    ] == ["optimizer=head parameter=lora"]
+
+
+@pytest.mark.sb3
+@pytest.mark.parametrize("case", ["both", "actor_only", "same_optimizer"])
+def test_adam_step_counters_belong_to_optimizer_objects(case):
+    import torch
+
+    model = torch.nn.Linear(2, 1, bias=False)
+    actor = torch.optim.Adam(model.parameters())
+    critic = actor if case == "same_optimizer" else torch.optim.Adam(model.parameters())
+    optimizers = {"actor": actor, "critic": critic}
+    model.weight.grad = torch.ones_like(model.weight)
+    actor.step()
+    if case == "both":
+        critic.step()
+    report = optimizer.check_parameters(
+        model=model,
+        optimizers=optimizers,
+        expected_groups={name: [("weight",)] for name in optimizers},
+        expected_steps={("actor", "weight"): 1, ("critic", "weight"): 1},
+        observed_steps={
+            (name, "weight"): int(opt.state.get(model.weight, {}).get("step", 0))
+            for name, opt in optimizers.items()
+        },
+    )
+    if case == "both":
+        report.assert_ok(require=("ownership", "update_counts"))
+    elif case == "actor_only":
+        assert report.coverage["ownership"] == "PASS"
+        assert report.coverage["update_counts"] == "FAIL"
+        assert [f.position for f in report.findings if f.status == "FAIL"] == [
+            "optimizer=critic parameter=weight"
+        ]
+    else:
+        assert report.coverage["ownership"] == "FAIL"
+        assert report.coverage["update_counts"] == "UNKNOWN"
+        failure = next(f for f in report.findings if f.check == "ownership" and f.status == "FAIL")
+        assert "actor" in str(failure) and "critic" in str(failure)
+
+
 @pytest.mark.sb3
 def test_adam_counts_zero_gradient_but_skips_none():
     import torch
@@ -249,7 +350,46 @@ def test_sparse_frozen_snapshots_are_unknown():
 
 
 @pytest.mark.sb3
-def test_large_frozen_snapshot_reports_absolute_flat_index_of_late_drift():
+def test_numpy_buffer_can_follow_a_frozen_parameter_through_an_update():
+    import torch
+
+    model = torch.nn.Linear(2, 1, bias=False).requires_grad_(False)
+    weight = model.weight.fill_(1)
+    live = weight.detach().numpy()
+    alias, snapshot = live.data, live.copy().data
+    weight.add_(1)
+    for before, status in [(alias, "UNKNOWN"), (snapshot, "FAIL")]:
+        report = optimizer.check_parameters(
+            model=model,
+            optimizers={},
+            expected_groups={},
+            before={"weight": before},
+            after={"weight": weight.clone()},
+        )
+        assert report.coverage["frozen_values"] == status
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), None, "bad"])
+def test_unreadable_cell_cannot_hide_later_frozen_drift(invalid):
+    model = Model()
+    args = {
+        "model": model,
+        "optimizers": {"adam": groups([model.encoder, model.lora])},
+        "expected_groups": {"adam": [("actor.encoder", "lora")]},
+        "before": {"base": [0, 1, 2]},
+    }
+    report = optimizer.check_parameters(**args, after={"base": [invalid, 1, 2]})
+    assert report.coverage["frozen_values"] == "UNKNOWN"
+    report = optimizer.check_parameters(**args, after={"base": [invalid, 2, 3]})
+    assert report.coverage["frozen_values"] == "FAIL"
+    assert [f.position for f in report.findings if f.status == "FAIL"] == [
+        "parameter=base flat_index=1"
+    ]
+
+
+@pytest.mark.sb3
+@pytest.mark.parametrize("first", [0.0, float("nan")])
+def test_large_frozen_snapshot_reports_absolute_flat_index_of_late_drift(first):
     import torch
 
     model = torch.nn.Module()
@@ -262,6 +402,7 @@ def test_large_frozen_snapshot_reports_absolute_flat_index_of_late_drift():
     }
     report = optimizer.check_parameters(**args, after={"base": model.base.clone()})
     report.assert_ok(require=("frozen_values",))
+    args["before"]["base"][0] = first
     model.base[-1] = 1
     report = optimizer.check_parameters(**args, after={"base": model.base.clone()})
     assert report.coverage["frozen_values"] == "FAIL"
