@@ -237,6 +237,10 @@ Read the divisor from the reduction itself. For example, RSL-RL 6.1.0 averages t
 squared error across every embedding element. With 12 actions and four outputs per
 action, the expected divisor is 48. Averaging over 18 padded rows would give 72.
 
+`check_loss` covers one backward call. When several microbatches or data-parallel ranks
+contribute to the same optimizer step, [`reduction.check_update`](gradient-accumulation.md)
+combines their divisors and scales into one weight per ID.
+
 ## Reproduce the integrations
 
 ### PPO timeouts and recurrent training

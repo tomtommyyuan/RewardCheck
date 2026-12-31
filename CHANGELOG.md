@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Gradient accumulation and data-parallel reduction
+
+- [Check the weight each token or transition carries](docs/gradient-accumulation.md) in one optimizer update with `reduction.check_update`. Record the IDs, divisor and backward scale of every backward call on every rank. The check compares their product with a token mean, a sequence mean or a fixed divisor declared from the logical batch.
+- A failure names the rank, the backward call and the element. A rank without a record, shared ID storage and an empty update give `UNKNOWN`.
+- The opt-in [backward tests](tests/compat/test_backward.py) compare the records with weights measured by real PyTorch backward calls, on accumulated microbatches and on two CPU Gloo processes.
+
 ### Action support and optimizer ownership
 
 - [Check accepted actions](docs/action-support-and-optimizer.md#check-the-mask-used-to-sample-an-action) against independent rules, sampler masks and forbidden probability mass with `support.check_arrays`.

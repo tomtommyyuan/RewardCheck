@@ -198,6 +198,8 @@ LANES: dict[str, Lane] = {
     "nemo_rl": upstream("nemo_rl", TORCH, "numpy==2.4.6", sources=(NEMO_RL,)),
     "openrlhf": upstream("openrlhf", TORCH, "numpy==2.4.6", sources=tuple(OPENRLHF)),
     "agents": upstream("agents", TORCH, "numpy==2.4.6", sources=tuple(AGENTS)),
+    # autograd alone: accumulated backward calls and two Gloo ranks that average gradients
+    "backward": upstream("backward", TORCH, "numpy==2.4.6"),
 }
 SHOWN = "stable-baselines3 sb3-contrib rl-zoo3 gymnasium trl transformers accelerate torch numpy"
 SHOWN += " rsl-rl-lib rl-games skrl torchrl tensordict tianshou sample-factory ray brax jax rlax"
