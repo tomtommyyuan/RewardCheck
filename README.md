@@ -166,6 +166,7 @@ The [framework guide](docs/frameworks.md) maps training buffers to arguments for
 | A Stable-Baselines3 model factory | [`sb3.check_rollout`](docs/integration.md#stable-baselines3) | Raw advantages, returns and finite policy inputs for standard PPO or A2C |
 | A TRL reward function | [`trl.check_grpo`](docs/README.md#trl) | Scores for fixed answers against the advantages entering the GRPO loss |
 | Tokens from an inference engine | [`parity.check`](docs/parity.md) | The engine's log probabilities against the trainer's, token by token |
+| Asynchronous generation and restarts | [`async_rollout.check_versions`, `async_rollout.check_resume`](docs/async-rollout.md) | Per-token policy age, availability and learner commits across a checkpoint |
 
 ### What a pass means
 

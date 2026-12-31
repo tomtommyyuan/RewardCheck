@@ -35,6 +35,7 @@
 - Require both score columns, compare the full verl forward including missing prompts, check active weight versions and preserve anonymous token equality when sharing. Review retained evidence before posting a case.
 - Accept NumPy integer prompt lengths and update counts when checking and saving parity captures.
 - Correction checks compare `keep` in the ratio domain and verl’s `inverse_keep` in the log domain. A single correction precision must explain the full batch. Invalid masks and weights fail, and small weights use relative error.
+- Check the policy version and age of every segment of an asynchronous response, and reconcile learner commits after a restart with [`async_rollout`](docs/async-rollout.md).
 
 - Compare the inference engine's log probability of every sampled token with the trainer's using [`rewardcheck.parity`](docs/parity.md) or `rewardcheck parity check`. The report names the first token out of limits in each response and the next measurement to take.
 - A pass needs evidence. Missing weight versions, copied scores, sampling options that are not raw, uncalibrated limits, too few prompts and a mask that hides disagreeing tokens return `UNKNOWN`.

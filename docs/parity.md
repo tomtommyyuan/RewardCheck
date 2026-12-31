@@ -449,7 +449,7 @@ A trainer can write a case without RewardCheck, as the [verl patch](../patches/v
 - The full vocabulary. Only sampled tokens are compared, so no exact divergence is computed.
 - A verdict on which side is right. B equal to A and different from C is also what stale weights in the engine look like.
 - Whether a run really took place. A rollback that repeats the control to the last digit is accepted, since a deterministic trainer does the same.
-- Asynchronous jobs whose responses span several weight versions. They give **UNKNOWN**.
+- Asynchronous jobs whose responses span several weight versions. They give **UNKNOWN**. [Check the version spans and their age](async-rollout.md) separately.
 - Speculative decoding with a draft model, which was not tested. N-gram speculation passed on [a live engine](validation/parity.md#a-live-engine).
 - Multimodal inputs. Responses with several generated turns are compared once tool output is masked, but no live multi-turn job was tested.
 - Sequence-level or batch-normalized importance weights.
