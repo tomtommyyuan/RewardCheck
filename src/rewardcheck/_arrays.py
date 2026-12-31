@@ -38,6 +38,11 @@ def _objects(x: Any) -> bool:
 
 def _plain(x: Any) -> Any:
     """Tensors, arrays and their scalars become plain nested lists and numbers."""
+    if isinstance(x, memoryview):
+        try:
+            return x.tolist()
+        except NotImplementedError:  # Python cannot decode every buffer format.
+            return None
     if getattr(x, "is_nested", False):  # rows of different length without padding
         return [row.tolist() for row in x.unbind()]
     if hasattr(x, "tolist"):
@@ -76,6 +81,8 @@ class _Half(float):
 
 def _logged(x: Any, kind: str = "") -> Any:
     """Like _plain, retaining precision on each half-precision scalar in mixed logs."""
+    if isinstance(x, memoryview):
+        return _plain(x)
     if fields := getattr(getattr(x, "dtype", None), "names", None):
         return [_logged(v) for v in x] if x.ndim else tuple(_logged(x[k]) for k in fields)
     if hasattr(x, "tolist"):
@@ -164,14 +171,26 @@ def _overlap(x: _View, y: _View) -> bool:
     return False
 
 
-def _storage(value: Any) -> tuple[set[int], list[tuple[str, _View]]]:
+def _storage(value: Any) -> tuple[set[int], list[tuple[str, _View]], bool]:
     """Also handle histories saved as lists of views into a rolling buffer."""
     mutable: set[int] = set()
     views: list[tuple[str, _View]] = []
+    opaque_buffer = False
 
     def visit(x: Any) -> None:
+        nonlocal opaque_buffer
         if isinstance(x, (int, float)) or x is None:
             return
+        if isinstance(x, memoryview):
+            if not x.nbytes:
+                return
+            # Even a read-only view can follow writes to the exporter. A slice
+            # made after export may cover fewer bytes, so err on the safe side.
+            x = x.obj
+            if not hasattr(x, "__array_interface__"):
+                mutable.add(id(x))
+                opaque_buffer = True
+                return
         if getattr(x, "is_nested", False):
             x = x.unbind()
         if isinstance(x, (tuple, list)):
@@ -181,7 +200,11 @@ def _storage(value: Any) -> tuple[set[int], list[tuple[str, _View]]]:
                 visit(row)
         elif hasattr(x, "tolist"):
             if view := _view(x):
-                views.append((str(getattr(x, "device", "cpu")), view))
+                device = str(getattr(x, "device", "cpu"))
+                if device.startswith("mps"):
+                    # MPS adds byte offsets to a handle unique to each Metal buffer.
+                    device = f"{device}:{x.untyped_storage().data_ptr()}"
+                views.append((device, view))
             elif getattr(x, "ndim", None) != 0:
                 mutable.add(id(x))
             if _objects(x):
@@ -194,16 +217,21 @@ def _storage(value: Any) -> tuple[set[int], list[tuple[str, _View]]]:
                         visit(x[field])
 
     visit(value)
-    return mutable, sorted(views)
+    return mutable, sorted(views), opaque_buffer
 
 
 def _shared(a: Any, b: Any) -> bool:
     """Check mutable identities and byte ranges without importing an array library."""
     if a is b and (isinstance(a, list) or hasattr(a, "tolist")):
         return bool(getattr(a, "is_nested", False)) or 0 not in getattr(a, "shape", ())
-    left, xs = _storage(a)
-    right, ys = _storage(b)
+    left, xs, opaque_left = _storage(a)
+    right, ys, opaque_right = _storage(b)
     if left & right:
+        return True
+    # A CPU array can wrap an opaque buffer via frombuffer without retaining its ID.
+    if opaque_left and any(device == "cpu" for device, _ in ys):
+        return True
+    if opaque_right and any(device == "cpu" for device, _ in xs):
         return True
     first = 0
     for device, x in xs:

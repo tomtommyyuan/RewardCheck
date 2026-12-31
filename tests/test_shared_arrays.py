@@ -88,7 +88,49 @@ def test_numpy_strides_match_independent_reference():
     ]
     for x, y in product(views, repeat=2):
         assert _shared(x, y) == np.shares_memory(x, y), (x.shape, y.shape)
+        assert _shared(x.data, y) == np.shares_memory(x, y)
+        assert _shared(x.data.toreadonly(), y.data) == np.shares_memory(x, y)
     assert _shared(torch.from_numpy(base[1:]), base[:-1])
+
+
+def test_memoryviews_follow_the_exporter_through_slices():
+    data = bytearray([1, 0, 1, 0])
+    row = memoryview(data)
+    assert _shared([row[1:]], [memoryview(data)[:-1].toreadonly()])
+    assert not _shared(row, memoryview(data.copy()))
+    assert not _shared(row, row[:0])
+
+
+def test_mps_buffer_handles_can_be_closer_than_the_size_of_a_tensor():
+    from types import SimpleNamespace
+
+    def tensor(handle, offset=0, length=1024):
+        return SimpleNamespace(
+            device="mps:0",
+            shape=(length,),
+            stride=lambda: (1,),
+            element_size=lambda: 4,
+            data_ptr=lambda: handle + 4 * offset,
+            untyped_storage=lambda: SimpleNamespace(data_ptr=lambda: handle),
+            tolist=lambda: pytest.fail("storage checks should only read metadata"),
+        )
+
+    # The first buffer's view and the second buffer have identical data_ptr values.
+    assert not _shared(tensor(1024, 256), tensor(2048))
+    assert _shared(tensor(1024), tensor(1024, 256))
+    assert not _shared(tensor(1024, length=256), tensor(1024, 256))
+
+
+@pytest.mark.sb3
+def test_buffer_without_address_cannot_establish_independence_from_cpu_arrays():
+    import numpy as np
+    import torch
+
+    data = bytearray([1, 0, 1, 0])
+    row = memoryview(data).toreadonly()
+    for array in (np.frombuffer(data, dtype=np.uint8), torch.frombuffer(data, dtype=torch.uint8)):
+        assert _shared(array, row)
+        assert _shared([row], array)
 
 
 @pytest.mark.sb3

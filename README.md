@@ -159,6 +159,8 @@ The [framework guide](docs/frameworks.md) maps training buffers to arguments for
 | Per-step reward contributions | [`terms.describe`, `terms.check_arrays`](docs/robotics.md#read-the-table) | Magnitudes, activation rates, payment events and the recorded total |
 | A fixed rollout and critic | [`sensitivity.check_arrays`](docs/robotics.md#remove-a-term-on-the-recorded-rollout) | How each additive term affects raw GAE |
 | Parallel or recurrent rollouts | [`rollout`](docs/robotics.md#match-observations-to-actions) | Actor and buffer observations, trajectory padding, sample IDs, weights and loss divisors |
+| Accepted actions or tokens | [`support.check_arrays`](docs/action-support-and-optimizer.md#check-the-mask-used-to-sample-an-action) | Action legality, applied masks and forbidden probability mass |
+| A model and its optimizers | [`optimizer.check_parameters`](docs/action-support-and-optimizer.md#check-which-optimizer-owns-each-parameter) | Parameter ownership, duplicate registrations and optional update evidence |
 | A rollout with value estimates | [`gae.check_arrays`](docs/frameworks.md#advantages-from-a-value-function) | GAE and returns across episode boundaries, time limits, and padding |
 | Grouped samples | [`grpo.check_arrays`](docs/frameworks.md#advantages-from-a-group-baseline) | GRPO and RLOO baselines, scaling, and token masks |
 | A Stable-Baselines3 model factory | [`sb3.check_rollout`](docs/integration.md#stable-baselines3) | Raw advantages, returns and finite policy inputs for standard PPO or A2C |

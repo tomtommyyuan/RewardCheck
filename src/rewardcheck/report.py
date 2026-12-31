@@ -3,6 +3,7 @@
 import os
 from collections.abc import Collection
 from dataclasses import dataclass
+from typing import ClassVar
 
 _ORDER = ("ERROR", "FAIL", "UNKNOWN", "PASS")
 SHOWN = 20  # a broken batch can violate every coordinate, keep the pytest output readable
@@ -68,10 +69,8 @@ class Report:
         check fails the assertion. This also runs under python -O.
         """
         coverage = getattr(self, "coverage", {})
-        missing = []
-        for name in _requirements(require, coverage):
-            if coverage[name] != "PASS":
-                missing.append(f"{name}={coverage[name]}")
+        required = _requirements(require, coverage)
+        missing = [f"{name}={coverage[name]}" for name in required if coverage[name] != "PASS"]
         if self.ok and not missing:
             return
         message = str(self)
@@ -94,3 +93,24 @@ class Report:
         if self.note:
             lines.append(f"  note: {self.note}")
         return "\n".join(lines)
+
+
+@dataclass(frozen=True)
+class _CoverageReport(Report):
+    probes: ClassVar[dict[str, str]]
+
+    @property
+    def coverage(self) -> dict[str, str]:
+        return {name: self._check_status(name) for name in self.probes}
+
+    @property
+    def next_probe(self) -> str:
+        status = self.status
+        if status == "PASS":
+            return ""
+        return next((self.probes[f.check] for f in self.findings if f.status == status), "")
+
+    def __str__(self) -> str:
+        details = " ".join(f"{name}={status}" for name, status in self.coverage.items())
+        text = f"{super().__str__()}\n  coverage: {details}"
+        return f"{text}\n  next: {probe}" if (probe := self.next_probe) else text

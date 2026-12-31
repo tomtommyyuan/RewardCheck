@@ -30,7 +30,7 @@ Use the same environment to run the full base checks.
 .venv/bin/python scripts/verify.py base
 ```
 
-This runs Ruff, strict mypy and the base tests. It counts all Python source lines, with a budget of 4,250 for the core package and CLI
+This runs Ruff, strict mypy and the base tests. It counts all Python source lines, with a budget of 4,800 for the core package and CLI
 (including the first-rollout adapters) and 4,150 for
 `src/rewardcheck/parity`. Use only the standard library for numerical checks and report
 types. Keep optional framework imports in the adapters.
@@ -118,8 +118,9 @@ uv pip install --python "$py" --no-deps -e .
 ```
 
 The [CUDA tests](tests/compat/test_cuda.py) verify on-device policy values for PPO, A2C
-and RecurrentPPO and exercise the GAE and GRPO array checks with CUDA tensors. The TRL
-trainer runs on CPU.
+and RecurrentPPO and exercise the GAE and GRPO array checks with CUDA tensors. They
+also check masked sampling, frozen snapshots and Adam steps with and without an AMP
+overflow. The TRL trainer runs on CPU.
 
 ## Repeat the parity experiments
 
