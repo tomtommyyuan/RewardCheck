@@ -237,6 +237,9 @@ Read the divisor from the reduction itself. For example, RSL-RL 6.1.0 averages t
 squared error across every embedding element. With 12 actions and four outputs per
 action, the expected divisor is 48. Averaging over 18 padded rows would give 72.
 
+For the tokens of a chat batch, [`supervision.check_tokens`](token-supervision.md) names the
+message each consumed label came from and checks the input position that predicts it.
+
 ## Reproduce the integrations
 
 ### PPO timeouts and recurrent training

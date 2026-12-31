@@ -9,6 +9,7 @@ Choose the check by what you can record. A single trainer can use several checks
 - [GAE and λ-returns](#advantages-from-a-value-function) use rewards and a value estimate at each step.
 - [Group baselines](#advantages-from-a-group-baseline) compare each sample's score with the scores of its peers.
 - [Log probabilities](#log-probabilities-from-engine-and-trainer) compare an inference engine with the trainer that learns from its tokens.
+- [Labels of a chat batch](#labels-of-a-chat-batch) trace the tokens a loss learns back to their messages.
 - [Read a finding](#reading-the-result) or [check the limits](#not-covered) before changing your training loop.
 
 Capture a batch before the trainer standardizes, rescales or overwrites advantages. The array checks run in plain Python and accept lists, NumPy and JAX arrays, and Torch tensors on CPU, MPS or CUDA. Host comparison can synchronize the device and uses memory proportional to batch size.
@@ -141,6 +142,15 @@ Capture both scores of the old policy before rollout correction. [The parity gui
 | verl | [`parity.from_verl`](parity.md#verl) reads `rollout_log_probs` and `old_log_probs` from a `DataProto`, a nested `TensorDict` or a dictionary. | [Release 0.10.0](../tests/compat/test_verl.py), [main and the capture patch](../tests/compat/test_verl_capture.py) |
 | slime | [`parity.from_slime`](parity.md#slime) pairs the two files of `--dump-details`. | [Conversion, split and dump code](../tests/compat/test_slime.py) |
 | Another trainer | [`parity.from_arrays`](parity.md#another-trainer) takes one row of scores per response. | [Array tests](../tests/test_parity_adapters.py) |
+
+## Labels of a chat batch
+
+Record the source of every token from the raw messages or the sampler's events. [The supervision guide](token-supervision.md) explains the arrays to read at the loss. Both tests give every token its own vocabulary ID, so the token that reaches the loss is its ID.
+
+| Trainer | Arrays at the loss | Upstream test |
+|---|---|---|
+| TRL `SFTTrainer` | From the batch that `compute_loss` receives, `source_ids=input_ids[:, 1:]`, `predicted_from=input_ids[:, :-1]`, `loss_mask=labels[:, 1:] != -100` and `target_ids=labels[:, 1:]`. `allowed_ids` are the IDs under `assistant_masks`. | [TRL 1.20.0](../tests/test_trl_sft.py), [packing in 0.19.1](../tests/compat/test_trl_packing.py) |
+| verl Megatron actor with `ToolAgentLoop` | With `width = responses.size(1)`, `source_ids=responses`, `predicted_from=input_ids[:, -width - 1 : -1]` and `loss_mask` is the `response_mask` that `loss_func` passes to the policy loss. `allowed_ids` are `responses[response_mask]` of the batch. | [Before and after the mask fix](../tests/compat/test_verl_tools.py) |
 
 ## Reading the result
 
