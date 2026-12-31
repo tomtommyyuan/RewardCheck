@@ -35,6 +35,9 @@ This runs Ruff, strict mypy and the base tests. It counts all Python source line
 `src/rewardcheck/parity`. Use only the standard library for numerical checks and report
 types. Keep optional framework imports in the adapters.
 
+Additional offline checks have individual limits in [the verification script](scripts/verify.py)
+and do not count toward the core.
+
 ## Write a regression test
 
 Start with [how the checks work](docs/how-it-works.md). Identify where the trainer exposes

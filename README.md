@@ -158,6 +158,7 @@ The [framework guide](docs/frameworks.md) maps training buffers to arguments for
 |---|---|---|
 | Per-step reward contributions | [`terms.describe`, `terms.check_arrays`](docs/robotics.md#read-the-table) | Magnitudes, activation rates, payment events and the recorded total |
 | A fixed rollout and critic | [`sensitivity.check_arrays`](docs/robotics.md#remove-a-term-on-the-recorded-rollout) | How each additive term affects raw GAE |
+| Packed samples or recurrent episodes | [`isolation.check`](docs/isolation.md) | Whether replacing a preceding sample changes the fixed target after an independent boundary |
 | Parallel or recurrent rollouts | [`rollout`](docs/robotics.md#match-observations-to-actions) | Actor and buffer observations, trajectory padding, sample IDs, weights and loss divisors |
 | Accepted actions or tokens | [`support.check_arrays`](docs/action-support-and-optimizer.md#check-the-mask-used-to-sample-an-action) | Action legality, applied masks and forbidden probability mass |
 | A model and its optimizers | [`optimizer.check_parameters`](docs/action-support-and-optimizer.md#check-which-optimizer-owns-each-parameter) | Parameter ownership, duplicate registrations and optional update evidence |

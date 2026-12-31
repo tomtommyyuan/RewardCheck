@@ -20,6 +20,7 @@
 - Inspect signed contributions and compare each step with the recorded total using [`terms`](docs/robotics.md). Independent event flags can catch a missing payment even when the total and its components agree.
 - Measure how removing each term changes raw advantages on a fixed rollout with `sensitivity.check_arrays`.
 - Match actor and buffer observations by action ID, check right padding against trajectory lengths and audit the IDs, weights and denominator a loss consumed with `rollout`.
+- Replace the sequence before a packed sample or recurrent episode and check that the next one keeps its scores with [`isolation.check`](docs/isolation.md).
 
 ### Array checks
 

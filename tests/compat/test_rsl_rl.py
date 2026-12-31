@@ -843,3 +843,46 @@ def test_ppo_required_but_unobserved_coverage_blocks_first_update(key):
     assert report.status == "UNKNOWN" and report.coverage["policy_inputs"] == "PASS"
     assert report.coverage["observations"] == "NOT_CHECKED"
     assert report.coverage["timeouts"] == "UNKNOWN"
+
+
+def test_gru_values_are_independent_after_episode_reset():
+    import torch
+    from tensordict import TensorDict
+
+    from rewardcheck import isolation
+
+    @torch.inference_mode()
+    def run(prefix, target):
+        runner = make_runner(1, 4, seed=3, recurrent_rnd=True)
+        alg = runner.alg
+        before = digest(runner)
+        frames = torch.cat((prefix, target, target[-1:]))
+        obs = [
+            TensorDict({"policy": frame[None], "row": torch.tensor([[t + 1.0]])}, [1])
+            for t, frame in enumerate(frames)
+        ]
+        inputs, values = [], []
+        for t, current in enumerate(obs[:-1]):
+            alg.act(current)
+            inputs.append(alg.transition.observations["policy"].clone())
+            values.append(alg.transition.values.item())
+            # Drop a done flag to leave both GRUs carrying memory across the episode.
+            done = torch.tensor([reset and t + 1 == len(prefix)])
+            alg.process_env_step(obs[t + 1], torch.zeros(1), done, {})
+        assert digest(runner) == before
+        seen, n = torch.cat(inputs), len(prefix)
+        ids = [(0, 0, 1, i) for i in range(len(target))]
+        return isolation.Capture(seen[:n], seen[n:], ids, range(len(target)), values[n:], before)
+
+    inputs = {
+        "run": run,
+        "prefix": torch.ones(2, 5),
+        "alternate_prefix": -torch.ones(2, 5),
+        "target": torch.zeros(2, 5),
+    }
+    reset = True
+    isolation.check(**inputs, boundary="independent").assert_ok(require=("target_isolation",))
+    reset = False
+    report = isolation.check(**inputs, boundary="independent")
+    assert "FAIL target_isolation worker=0 env=0 episode=1 t=0" in str(report)
+    isolation.check(**inputs, boundary="continuation").assert_ok()
