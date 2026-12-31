@@ -86,6 +86,20 @@ VERL_MULTIMODAL: Source = (
     "5b337616684d54adbecea4186599725c6c9ce13b",
     "VERL_DIR",
 )
+# verl #2543 made the Megatron actor mask its policy loss with the response mask, which leaves
+# tool results out, instead of the attention mask. The second commit is its parent.
+VERL_TOOLS: list[Source] = [
+    (
+        "https://github.com/verl-project/verl",
+        "96b730bbed80292a439f0c0057d3920ab8b28d52",
+        "VERL_TOOLS_DIR",
+    ),
+    (
+        "https://github.com/verl-project/verl",
+        "da2ab088d9fbde5ae6f07f3ac36fb68746f1581f",
+        "VERL_TOOLS_OLD_DIR",
+    ),
+]
 SLIME: Source = (
     "https://github.com/THUDM/slime",
     "7acc88139631af1678dddb2abf7430c29135d26e",
@@ -168,6 +182,13 @@ LANES: dict[str, Lane] = {
         [["trl==1.5.1", "transformers==4.57.6", "accelerate==1.16.0", TORCH]],
         [],
     ),
+    # the last release whose packing dropped the assistant mask, the report has to name the tokens
+    "trl-0.19.1-packing": (
+        "3.11",
+        ["-m", "compat", "tests/compat/test_trl_packing.py"],
+        [["trl==0.19.1", "transformers==4.57.6", "accelerate==1.16.0", TORCH]],
+        [],
+    ),
     # classic control, Atari, MuJoCo and robotics
     "zoo": ("3.11", ["-m", "compat", "tests/compat/test_zoo.py"], [["swig"], ZOO], []),
     "cleanrl": upstream(
@@ -193,6 +214,15 @@ LANES: dict[str, Lane] = {
     "verl_capture": upstream("verl_capture", TORCH, *RAY, *VERL, sources=(VERL_MAIN,)),
     "verl_capture-5b33761": upstream(
         "verl_capture", TORCH, *RAY, *VERL, sources=(VERL_MULTIMODAL,)
+    ),
+    # the tool agent loop and the slices of the policy loss, before and after the mask fix
+    "verl_tools": upstream(
+        "verl_tools",
+        TORCH,
+        "numpy==2.4.6",
+        "transformers==5.27.1",
+        "tensordict==0.15.7",
+        sources=tuple(VERL_TOOLS),
     ),
     "slime": upstream("slime", TORCH, *RAY, "httpx==0.29.0", "omegaconf==2.4.0", sources=(SLIME,)),
     "nemo_rl": upstream("nemo_rl", TORCH, "numpy==2.4.6", sources=(NEMO_RL,)),

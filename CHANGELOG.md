@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Token supervision and label alignment
+
+- [Check which tokens a loss learns](docs/token-supervision.md) with `supervision.check_tokens`. Record the source of every token before the batch exists, then read the label IDs, the IDs of the inputs behind their logits and the mask where the loss is reduced. A failure names the sample, the message and the token offsets, for example a tool result inside a policy loss.
+- `label_alignment` checks that each label is the recorded token and is predicted from the token before it in its own sample, from whichever of the two is recorded. IDs under an upstream mask or the attention mask are compared on their own and leave `membership` at `UNKNOWN`.
+- The [SFT tests](tests/test_trl_sft.py) trace the labels of TRL's `SFTTrainer` through padding, truncation and packing. Two opt-in lanes run fixed upstream bugs. [TRL 0.19.1](tests/compat/test_trl_packing.py) dropped the assistant mask when it packed a dataset, and [verl's Megatron actor](tests/compat/test_verl_tools.py) trained on tool results before its mask fix.
+
 ### Action support and optimizer ownership
 
 - [Check accepted actions](docs/action-support-and-optimizer.md#check-the-mask-used-to-sample-an-action) against independent rules, sampler masks and forbidden probability mass with `support.check_arrays`.
