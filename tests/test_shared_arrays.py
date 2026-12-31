@@ -101,6 +101,26 @@ def test_memoryviews_follow_the_exporter_through_slices():
     assert not _shared(row, row[:0])
 
 
+def test_mps_buffer_handles_can_be_closer_than_the_size_of_a_tensor():
+    from types import SimpleNamespace
+
+    def tensor(handle, offset=0, length=1024):
+        return SimpleNamespace(
+            device="mps:0",
+            shape=(length,),
+            stride=lambda: (1,),
+            element_size=lambda: 4,
+            data_ptr=lambda: handle + 4 * offset,
+            untyped_storage=lambda: SimpleNamespace(data_ptr=lambda: handle),
+            tolist=lambda: pytest.fail("storage checks should only read metadata"),
+        )
+
+    # The first buffer's view and the second buffer have identical data_ptr values.
+    assert not _shared(tensor(1024, 256), tensor(2048))
+    assert _shared(tensor(1024), tensor(1024, 256))
+    assert not _shared(tensor(1024, length=256), tensor(1024, 256))
+
+
 @pytest.mark.sb3
 def test_buffer_without_address_cannot_establish_independence_from_cpu_arrays():
     import numpy as np

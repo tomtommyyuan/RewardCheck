@@ -200,7 +200,11 @@ def _storage(value: Any) -> tuple[set[int], list[tuple[str, _View]], bool]:
                 visit(row)
         elif hasattr(x, "tolist"):
             if view := _view(x):
-                views.append((str(getattr(x, "device", "cpu")), view))
+                device = str(getattr(x, "device", "cpu"))
+                if device.startswith("mps"):
+                    # MPS adds byte offsets to a handle unique to each Metal buffer.
+                    device = f"{device}:{x.untyped_storage().data_ptr()}"
+                views.append((device, view))
             elif getattr(x, "ndim", None) != 0:
                 mutable.add(id(x))
             if _objects(x):
