@@ -76,3 +76,139 @@ def test_precomputed_forbidden_mass_honors_declared_tolerance():
     args = {"ids": [1], "chosen": [0], "allowed": [[1, 0]], "forbidden_mass": [1e-7]}
     assert support.check_arrays(**args).coverage["forbidden_mass"] == "FAIL"
     support.check_arrays(**args, atol=1e-7).assert_ok(require=("forbidden_mass",))
+
+
+def test_mutable_probability_rows_cannot_double_as_rules():
+    rule = [1, 0]
+    args = {"ids": [1], "chosen": [0], "allowed": [rule], "applied_mask": [[1, 0]]}
+    report = support.check_arrays(**args, probabilities=[rule])
+    assert report.coverage == {
+        "chosen_legal": "PASS",
+        "mask_match": "PASS",
+        "forbidden_mass": "UNKNOWN",
+    }
+    with pytest.raises(AssertionError, match="forbidden_mass=UNKNOWN"):
+        report.assert_ok(require=("forbidden_mass",))
+    support.check_arrays(**args, probabilities=[[1, 0]]).assert_ok(require=report.coverage.keys())
+
+
+def test_partial_masks_and_probabilities_preserve_decisive_cells():
+    report = support.check_arrays(
+        ids=[3],
+        chosen=[1],
+        allowed=[[1, 0, None]],
+        applied_mask=[[None, 1, 0]],
+        probabilities=[[None, 0.1, 0]],
+    )
+    assert [(f.check, f.position) for f in report.findings if f.status == "FAIL"] == [
+        ("chosen_legal", "id=3 action=1"),
+        ("mask_match", "id=3 action=1"),
+        ("forbidden_mass", "id=3"),
+    ]
+    assert all(status == "FAIL" for status in report.coverage.values())
+
+
+def test_a_partial_rule_cannot_establish_whether_fallback_applied():
+    args = {"ids": [0], "chosen": [0], "allowed": [[0, None]], "fallback": {0: 0}}
+    report = support.check_arrays(**args, applied_mask=[[1, 0]], probabilities=[[1, 0]])
+    assert set(report.coverage.values()) == {"UNKNOWN"}
+    # When only the fallback bit is missing, that action is legal either way.
+    args["fallback"] = {0: 1}
+    report = support.check_arrays(**args, applied_mask=[[0, 0]])
+    assert report.coverage["chosen_legal"] == report.coverage["mask_match"] == "FAIL"
+
+
+@pytest.mark.parametrize("mask", [[0, None], [None, float("nan")]])
+def test_partial_applied_mask_still_reports_a_known_error(mask):
+    report = support.check_arrays(ids=[0], chosen=[0], allowed=[[1, 0]], applied_mask=[mask])
+    assert report.coverage["mask_match"] == "FAIL"
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -0.01, 1.01])
+def test_invalid_probability_is_visible_even_with_a_missing_cell_and_ambiguous_id(invalid):
+    report = support.check_arrays(
+        ids=[1, 1],
+        chosen=[0, 1],
+        allowed=[[1, 0], [0, 1]],
+        probabilities=[[None, invalid], [0, 1]],
+    )
+    assert report.coverage["chosen_legal"] == "UNKNOWN"
+    assert report.coverage["forbidden_mass"] == "FAIL"
+    assert "row=0 id=1 action=1" in str(report)
+
+
+@pytest.mark.parametrize(
+    ("row", "status"),
+    [([0.5, 0.5, None], "UNKNOWN"), ([0.7, 0.4, None], "FAIL"), ([None, None, 0.1], "FAIL")],
+)
+def test_known_probabilities_give_lower_bounds_when_other_cells_are_missing(row, status):
+    report = support.check_arrays(ids=[1], chosen=[0], allowed=[[1, 1, 0]], probabilities=[row])
+    assert report.coverage["forbidden_mass"] == status
+
+
+@pytest.mark.sb3
+def test_overlapping_tensor_views_block_only_the_affected_checks():
+    import torch
+
+    packed = torch.tensor([[1, 0, 0, 1, 0, 0]])
+    rule = packed[:, :2]
+    args = {"ids": [0], "allowed": rule, "chosen": packed[:, 2], "applied_mask": packed[:, 3:5]}
+    support.check_arrays(**args, forbidden_mass=packed[:, 5]).assert_ok(
+        require=("chosen_legal", "mask_match", "forbidden_mass")
+    )
+    report = support.check_arrays(**args, probabilities=rule.detach())
+    assert report.coverage == {
+        "chosen_legal": "PASS",
+        "mask_match": "PASS",
+        "forbidden_mass": "UNKNOWN",
+    }
+    report = support.check_arrays(
+        ids=[0],
+        allowed=rule,
+        chosen=rule[:, 1],
+        applied_mask=rule.detach(),
+        forbidden_mass=rule[:, 1],
+    )
+    assert set(report.coverage.values()) == {"UNKNOWN"}
+    report = support.check_arrays(
+        ids=[0], allowed=rule, chosen=rule[:, 0], forbidden_mass=rule[:, 0]
+    )
+    assert report.coverage["chosen_legal"] == report.coverage["forbidden_mass"] == "FAIL"
+
+
+@pytest.mark.sb3
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
+def test_probability_rounding_tolerance_does_not_relax_forbidden_mass(dtype):
+    import torch
+
+    logits = torch.tensor([[0, 0, 0, -torch.inf]])
+    probabilities = torch.distributions.Categorical(logits=logits).probs.to(getattr(torch, dtype))
+    args = {"ids": [0], "chosen": [0], "allowed": [[1, 1, 1, 0]], "probabilities": probabilities}
+    uncertain = support.check_arrays(**args)
+    assert uncertain.coverage["forbidden_mass"] == "UNKNOWN"
+    assert "rounding could explain" in str(uncertain)
+    with pytest.raises(AssertionError):
+        uncertain.assert_ok(require=("forbidden_mass",))
+    support.check_arrays(**args, sum_atol=0.002).assert_ok(require=("forbidden_mass",))
+    probabilities[0, 3] = 2**-12
+    assert support.check_arrays(**args).coverage["forbidden_mass"] == "FAIL"
+    report = support.check_arrays(**args, sum_atol=0.003)
+    assert report.coverage["forbidden_mass"] == "FAIL"
+    assert "forbidden mass exceeds tolerance" in str(report)
+
+
+def test_bad_normalization_and_forbidden_mass_are_both_reported():
+    report = support.check_arrays(ids=[0], chosen=[0], allowed=[[1, 0]], probabilities=[[0.5, 0.1]])
+    assert [f.reason for f in report.findings if f.status == "FAIL"] == [
+        "probabilities must sum to one",
+        "forbidden mass exceeds tolerance",
+    ]
+
+
+@pytest.mark.sb3
+def test_gross_half_precision_normalization_failure_cannot_hide_behind_rounding():
+    import torch
+
+    row = torch.tensor([0.25, 0.25], dtype=torch.float16)
+    report = support.check_arrays(ids=[0], chosen=[0], allowed=[[1, 1]], probabilities=[row])
+    assert report.coverage["forbidden_mass"] == "FAIL"

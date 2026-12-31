@@ -39,6 +39,27 @@ forbidden actions during capture. Use `atol` to set the allowed forbidden mass a
 chosen action, require `chosen_legal` to verify legality. Requiring either of the other
 checks also makes its evidence mandatory.
 
+Keep the rule storage separate from the chosen actions, effective masks and
+probability evidence. Overlapping views leave the affected check `UNKNOWN`.
+A missing value cannot hide a known forbidden action or a conflicting mask bit.
+A pass covers legality and forbidden mass for the supplied row order. Swapping
+distributions between rows with identical legal sets can go undetected. Retain
+request IDs and token positions at capture time to check the join independently.
+
+### Probability precision
+
+By default the allowed forbidden mass is zero and the probability sum may differ
+from one by up to `1e-6`. The report lists both problems if both limits are exceeded.
+For FP16 or BF16 probability tensors, a normalization gap explainable by rounding
+each recorded value by half a unit in its last place gives `UNKNOWN`. The assertion
+still blocks. Converting to Python lists before checking discards the dtype.
+
+Prefer capturing the distribution before rounding or accumulating forbidden
+mass in high precision at the sampler. Calibrate `sum_atol` on clean distributions
+from the same device, vocabulary size and dtype. For example, three equally
+likely choices rounded to BF16 sum to 1.001953125. Setting `sum_atol=0.002`
+covers this example and leaves the forbidden mass limit at zero.
+
 ## Check which optimizer owns each parameter
 
 Declare each optimizer's groups in index order using names from the model. Any alias
@@ -74,8 +95,48 @@ optimizer, provide a capture with original parameter identities to verify owners
 For optional dynamic coverage, run an update on an isolated copy. Capture actual
 parameter-level step deltas and supply them as `observed_steps` keyed by
 `(optimizer_name, parameter_name)`. Supply the independent schedule in
-`expected_steps`, including explicit zeros for planned skips. An AMP overflow skip,
+`expected_steps`. Use separate dictionaries. Include every registered or declared
+optimizer and parameter pair in both, with explicit zeros for planned skips.
+A pair omitted from both maps leaves `update_counts` at `UNKNOWN`. A positive count
+for a known non-owner or frozen parameter fails. An AMP overflow skip,
 a step with `grad=None`, and a step with a zero gradient can produce different step
 counts. Read the relevant optimizer's counters or instrument parameter-level
 updates to distinguish them. To verify frozen values, pass independent copies in
 `before` and `after` keyed by parameter name, then require `frozen_values`.
+
+A plain `model.state_dict()` can change in place during training. Take detached
+clones before the update and again afterward. The following example runs one
+Adam step on a disposable model and reads the parameter's own counter.
+
+```python
+import torch
+from rewardcheck import optimizer
+
+model = torch.nn.Linear(2, 1)
+model.bias.requires_grad_(False)
+adam = torch.optim.Adam([model.weight])
+schedule = {("adam", "weight"): 1}
+before = {"bias": model.bias.detach().clone()}
+initial = int(adam.state.get(model.weight, {}).get("step", 0))
+
+model(torch.ones(1, 2)).sum().backward()
+adam.step()
+delta = int(adam.state[model.weight]["step"]) - initial
+
+report = optimizer.check_parameters(
+    model=model,
+    optimizers={"adam": adam},
+    expected_groups={"adam": [("weight",)]},
+    expected_steps=schedule,
+    observed_steps={("adam", "weight"): delta},
+    before=before,
+    after={"bias": model.bias.detach().clone()},
+)
+report.assert_ok(require=("ownership", "update_counts", "frozen_values"))
+```
+
+Dense snapshots must match the original parameter shape. The checker compares
+large dense tensors in blocks and reports the first changed element in row-major
+order. Sparse or unmaterialized snapshots give `UNKNOWN` for `frozen_values`.
+A model with no parameters and an optimizer with only empty slots cannot
+establish registration coverage.

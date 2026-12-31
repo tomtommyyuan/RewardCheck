@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from math import prod
 from typing import Any, ClassVar
 
 from ._arrays import _cell_problem, _cells, _plain, _shape, _shared
@@ -48,9 +49,9 @@ def check_parameters(
     including for alternating updates. A single optimizer may register it only once.
     `frozen` names supplement parameters with requires_grad=False.
 
-    Optional step counts use (optimizer name, model parameter name) keys. Record actual
-    parameter-level increments across one update, including zeros when a step is skipped
-    or grad=None. Use independent before/after snapshots to verify frozen values.
+    For update_counts, independently record planned and observed step deltas for
+    every (optimizer, parameter) pair, including zeros for skips and grad=None.
+    Clone frozen parameters before updating to check them against the final values.
     """
     boundary = "optimizer parameter registration"
     checks = list(_STATIC)
@@ -58,85 +59,35 @@ def check_parameters(
         checks.append(_STEPS)
     if before is not None or after is not None:
         checks.append(_VALUES)
-    findings: list[Finding] = []
-
     try:
-        named = dict(model.named_parameters(remove_duplicate=False))
-        groups = {
-            name: [tuple(group["params"]) for group in opt.param_groups]
-            for name, opt in optimizers.items()
-        }
-        parameters = {id(param): param for param in named.values()}
-        aliases: dict[int, list[str]] = defaultdict(list)
-        for name, param in named.items():
-            aliases[id(param)].append(name)
-        frozen_ids = {key for key, param in parameters.items() if param.requires_grad is False}
-        frozen_ids.update(id(named[name]) for name in frozen if name in named)
-
-        captures = _registrations(groups, parameters, aliases, frozen_ids, findings)
+        registry = _Registry(model, frozen)
+        findings = list(registry.registrations(optimizers))
     except Exception:
         if debugging():
             raise
-        return Result(
-            tuple(
-                Finding(
-                    "ERROR", check, reason="could not read model parameters or optimizer groups"
-                )
-                for check in checks
-            ),
-            boundary,
-        )
+        reason = "could not read model parameters or optimizer groups"
+        return Result(tuple(Finding("ERROR", c, reason=reason) for c in checks), boundary)
 
     for name in frozen:
-        if name not in named:
-            findings.append(
-                Finding("UNKNOWN", _FROZEN, name, reason="frozen name is absent from model")
-            )
-
-    declared = _declarations(expected_groups, named, aliases, captures, findings)
-    actual, opaque_groups, opaque_model = captures
-    declared_ids = {key for _, _, key in declared}
-    actual_ids = {key for _, _, key in actual}
-    for key in parameters:
-        if key in frozen_ids or key in declared_ids or key in opaque_model:
-            continue
-        findings.append(
-            Finding(
-                "FAIL",
-                _MISSING,
-                _label(aliases, key),
-                reason="trainable parameter has no declared optimizer group",
-            )
-        )
-        if key not in actual_ids and not opaque_groups:
-            findings.append(
-                Finding(
-                    "FAIL",
-                    _MISSING,
-                    _label(aliases, key),
-                    reason="trainable parameter is absent from all optimizers",
-                )
-            )
-
-    if parameters or groups or expected_groups:
-        reported = {finding.check for finding in findings}
-        findings.extend(Finding("PASS", check) for check in _STATIC if check not in reported)
-    else:
-        findings.extend(
-            Finding("UNKNOWN", check, reason="no parameters or groups to check")
-            for check in _STATIC
-        )
+        if name not in registry.named:
+            findings.append(Finding("UNKNOWN", _FROZEN, name, reason="frozen name is absent"))
+    findings.extend(registry.declarations(expected_groups))
+    reported = {f.check for f in findings}
+    for check in _STATIC:
+        if check not in reported:
+            if registry.parameters or registry.has_slots:
+                findings.append(Finding("PASS", check))
+            else:
+                findings.append(Finding("UNKNOWN", check, reason="no parameters to check"))
     if _STEPS in checks:
-        findings.extend(
-            _step_findings(expected_steps, observed_steps, named, frozen_ids, optimizers)
-        )
+        findings.extend(registry.steps(expected_steps, observed_steps, optimizers))
     if _VALUES in checks:
-        findings.extend(_value_findings(before, after, aliases, named, frozen_ids, opaque_model))
+        findings.extend(registry.values(before or {}, after or {}))
     return Result(tuple(findings), boundary)
 
 
 _Slot = tuple[str, int, int]
-_Captures = tuple[set[_Slot], set[tuple[str, int]], set[int]]
+_Owner = tuple[str, int]
 
 
 def _opaque(param: Any) -> bool:
@@ -148,227 +99,265 @@ def _opaque(param: Any) -> bool:
     )
 
 
-def _label(aliases: Mapping[int, Sequence[str]], key: int) -> str:
-    return "parameter=" + "/".join(aliases[key])
+class _Registry:
+    """Canonical model identities and the optimizer slots captured for this call."""
 
+    def __init__(self, model: Any, frozen: Collection[str]):
+        self.named: dict[str, Any] = dict(model.named_parameters(remove_duplicate=False))
+        self.parameters = {id(p): p for p in self.named.values()}
+        self.aliases: dict[int, list[str]] = defaultdict(list)
+        for name, param in self.named.items():
+            self.aliases[id(param)].append(name)
+        self.frozen = {k for k, p in self.parameters.items() if p.requires_grad is False}
+        self.frozen.update(id(self.named[n]) for n in frozen if n in self.named)
+        self.opaque = {k for k, p in self.parameters.items() if _opaque(p)}
+        self.opaque_groups: set[tuple[str, int]] = set()
+        self.actual: set[_Slot] = set()
+        self.declared: set[_Slot] = set()
+        self.has_slots = False
 
-def _registrations(
-    groups: Mapping[str, Sequence[Sequence[Any]]],
-    parameters: Mapping[int, Any],
-    aliases: Mapping[int, Sequence[str]],
-    frozen: set[int],
-    findings: list[Finding],
-) -> _Captures:
-    actual: set[_Slot] = set()
-    opaque_groups: set[tuple[str, int]] = set()
-    opaque_model = {key for key, param in parameters.items() if _opaque(param)}
-    if opaque_model:
-        findings.extend(
-            Finding(
-                "UNKNOWN",
-                check,
-                reason="supply original parameter identities for flat or sharded tensors",
-            )
-            for check in _STATIC
-        )
+    def label(self, key: int) -> str:
+        return "parameter=" + "/".join(self.aliases[key])
 
-    for name, param_groups in groups.items():
-        first: dict[int, str] = {}
-        for i, params in enumerate(param_groups):
-            for j, param in enumerate(params):
-                where = f"optimizer={name} group={i} slot={j}"
-                key = id(param)
-                if key in first:
-                    findings.append(
-                        Finding(
-                            "FAIL",
-                            _DUPLICATE,
-                            where,
-                            reason=f"same object first appears at {first[key]}",
+    def registrations(self, optimizers: Mapping[str, Any]) -> Iterator[Finding]:
+        if self.opaque:
+            for check in _STATIC:
+                yield Finding("UNKNOWN", check, reason="need original model parameter identities")
+        for name, opt in optimizers.items():
+            first: dict[int, str] = {}
+            for i, group in enumerate(opt.param_groups):
+                for j, param in enumerate(group["params"]):
+                    self.has_slots = True
+                    where = f"optimizer={name} group={i} slot={j}"
+                    key = id(param)
+                    if key in first:
+                        reason = f"same object first appears at {first[key]}"
+                        yield Finding("FAIL", _DUPLICATE, where, reason=reason)
+                    else:
+                        first[key] = where
+                    if _opaque(param):
+                        self.opaque_groups.add((name, i))
+                        for check in (_OWNERSHIP, _MISSING, _FROZEN):
+                            yield Finding(
+                                "UNKNOWN", check, where, reason="original mapping unavailable"
+                            )
+                    elif key not in self.parameters:
+                        yield Finding(
+                            "FAIL", _OWNERSHIP, where, reason="parameter absent from model"
                         )
-                    )
-                else:
-                    first[key] = where
-                if _opaque(param):
-                    opaque_groups.add((name, i))
-                    findings.extend(
-                        Finding("UNKNOWN", check, where, reason="original mapping unavailable")
-                        for check in (_OWNERSHIP, _MISSING, _FROZEN)
-                    )
-                    continue
-                if key not in parameters:
-                    findings.append(
-                        Finding(
-                            "FAIL",
-                            _OWNERSHIP,
-                            where,
-                            reason="parameter object is absent from the model",
-                        )
-                    )
-                    continue
-                where += f" {_label(aliases, key)}"
-                actual.add((name, i, key))
-                if key in frozen:
-                    findings.append(
-                        Finding("FAIL", _FROZEN, where, reason="frozen parameter is registered")
-                    )
-    return actual, opaque_groups, opaque_model
+                    else:
+                        self.actual.add((name, i, key))
+                        if key in self.frozen:
+                            where += f" {self.label(key)}"
+                            yield Finding(
+                                "FAIL", _FROZEN, where, reason="frozen parameter is registered"
+                            )
 
-
-def _declarations(
-    expected: Mapping[str, Sequence[Collection[str]]],
-    named: Mapping[str, Any],
-    aliases: Mapping[int, Sequence[str]],
-    captures: _Captures,
-    findings: list[Finding],
-) -> set[_Slot]:
-    actual, opaque_groups, opaque_model = captures
-    declared: set[_Slot] = set()
-    for opt, groups in expected.items():
-        for i, names in enumerate(groups):
-            if isinstance(names, (str, bytes)):
-                raise TypeError("each expected group must contain a collection of parameter names")
-            for name in names:
-                where = f"optimizer={opt} group={i} parameter={name}"
-                if name not in named:
-                    status = "UNKNOWN" if opaque_model else "FAIL"
-                    findings.append(
-                        Finding(status, _OWNERSHIP, where, reason="declared name is absent")
+    def declarations(self, expected: Mapping[str, Sequence[Collection[str]]]) -> Iterator[Finding]:
+        for opt, groups in expected.items():
+            for i, names in enumerate(groups):
+                if isinstance(names, (str, bytes)):
+                    raise TypeError(
+                        "each expected group must contain a collection of parameter names"
                     )
+                for name in names:
+                    where = f"optimizer={opt} group={i} parameter={name}"
+                    if name not in self.named:
+                        status = "UNKNOWN" if self.opaque else "FAIL"
+                        yield Finding(status, _OWNERSHIP, where, reason="declared name is absent")
+                        continue
+                    key = id(self.named[name])
+                    slot = opt, i, key
+                    self.declared.add(slot)
+                    if (
+                        slot not in self.actual
+                        and (opt, i) not in self.opaque_groups
+                        and key not in self.opaque
+                    ):
+                        yield Finding("FAIL", _MISSING, where, reason="missing from declared group")
+        extra = self.actual - self.declared
+        for opt, i, key in sorted(extra, key=lambda s: (*s[:2], self.aliases[s[2]][0])):
+            where = f"optimizer={opt} group={i} {self.label(key)}"
+            yield Finding("FAIL", _OWNERSHIP, where, reason="registered outside declared groups")
+
+        declared = {k for _, _, k in self.declared}
+        actual = {k for _, _, k in self.actual}
+        for key in self.parameters:
+            if key in self.frozen or key in declared or key in self.opaque:
+                continue
+            reason = "trainable parameter has no declared optimizer group"
+            if key not in actual and not self.opaque_groups:
+                reason += " and is absent from all optimizers"
+            yield Finding("FAIL", _MISSING, self.label(key), reason=reason)
+
+    def steps(
+        self,
+        expected: Mapping[_Step, int] | None,
+        observed: Mapping[_Step, int] | None,
+        optimizers: Mapping[str, Any],
+    ) -> list[Finding]:
+        findings: list[Finding] = []
+        owners = {(opt, k) for opt, _, k in self.actual}
+        unresolved = {opt for opt, _ in self.opaque_groups}
+        if self.opaque or unresolved:
+            findings.append(Finding("UNKNOWN", _STEPS, reason="need original parameter identities"))
+        if expected is observed:
+            findings.append(Finding("UNKNOWN", _STEPS, reason="record counts independently"))
+
+        def index(counts: Mapping[_Step, int]) -> dict[_Owner, int]:
+            output: dict[_Owner, int] = {}
+            for identity, count in counts.items():
+                if not isinstance(identity, tuple) or len(identity) != 2:
+                    findings.append(Finding("UNKNOWN", _STEPS, reason="invalid step key"))
                     continue
-                key = id(named[name])
-                declared.add((opt, i, key))
+                opt, name = identity
+                where = f"optimizer={opt} parameter={name}"
                 if (
-                    (opt, i, key) not in actual
-                    and (opt, i) not in opaque_groups
-                    and key not in opaque_model
+                    opt not in optimizers
+                    or name not in self.named
+                    or type(count) is not int
+                    or count < 0
                 ):
                     findings.append(
-                        Finding("FAIL", _MISSING, where, reason="missing from declared group")
+                        Finding("UNKNOWN", _STEPS, where, reason="invalid count or identity")
                     )
-    for opt, i, key in sorted(actual - declared, key=lambda slot: (*slot[:2], aliases[slot[2]][0])):
-        findings.append(
-            Finding(
-                "FAIL",
-                _OWNERSHIP,
-                f"optimizer={opt} group={i} {_label(aliases, key)}",
-                reason="parameter is registered outside its declared groups",
-            )
-        )
-    return declared
-
-
-def _step_findings(
-    expected: Mapping[_Step, int] | None,
-    observed: Mapping[_Step, int] | None,
-    named: Mapping[str, Any],
-    frozen: set[int],
-    optimizers: Mapping[str, Any],
-) -> list[Finding]:
-    def index(counts: Mapping[_Step, int]) -> dict[tuple[str, int], int]:
-        output: dict[tuple[str, int], int] = {}
-        for (opt, name), count in counts.items():
-            where = f"optimizer={opt} parameter={name}"
-            if (
-                opt not in optimizers
-                or name not in named
-                or _opaque(named[name])
-                or type(count) is not int
-                or count < 0
-            ):
-                findings.append(
-                    Finding("UNKNOWN", _STEPS, where, reason="invalid step count or identity")
-                )
-                continue
-            key = (opt, id(named[name]))
-            if key in output and output[key] != count:
-                findings.append(
-                    Finding("UNKNOWN", _STEPS, where, reason="conflicting counts for aliases")
-                )
-                output[key] = -1
-            else:
-                output[key] = count
-        return output
-
-    findings: list[Finding] = []
-    wanted, seen = index(expected or {}), index(observed or {})
-    aliases = {id(param): name for name, param in named.items()}
-    for opt, key in sorted(
-        wanted.keys() | seen.keys(), key=lambda pair: (pair[0], aliases[pair[1]])
-    ):
-        where = f"optimizer={opt} parameter={aliases[key]}"
-        a, b = wanted.get((opt, key), -1), seen.get((opt, key), -1)
-        if b > 0 and key in frozen:
-            findings.append(Finding("FAIL", _STEPS, where, 0, b, "frozen parameter stepped"))
-        elif a < 0 or b < 0:
-            findings.append(
-                Finding("UNKNOWN", _STEPS, where, reason="need expected and actual counts")
-            )
-        else:
-            findings.append(Finding("PASS" if a == b else "FAIL", _STEPS, where, a, b))
-    return findings or [Finding("UNKNOWN", _STEPS, reason="no parameter-level step counts")]
-
-
-def _value_findings(
-    before: Mapping[str, Any] | None,
-    after: Mapping[str, Any] | None,
-    aliases: Mapping[int, Sequence[str]],
-    named: Mapping[str, Any],
-    frozen: set[int],
-    opaque: set[int],
-) -> list[Finding]:
-    def index(values: Mapping[str, Any]) -> dict[int, Any]:
-        output: dict[int, Any] = {}
-        for name, value in values.items():
-            if name not in named:
-                findings.append(Finding("UNKNOWN", _VALUES, name, reason="snapshot name is absent"))
-            elif (key := id(named[name])) in frozen:
-                if key in output and _plain(output[key]) != _plain(value):
+                    continue
+                key = id(self.named[name])
+                pair = opt, key
+                if pair in output and output[pair] != count:
                     findings.append(
-                        Finding("UNKNOWN", _VALUES, name, reason="conflicting alias snapshots")
+                        Finding("UNKNOWN", _STEPS, where, reason="conflicting alias counts")
                     )
-                    output[key] = None
+                    output[pair] = -1
                 else:
-                    output[key] = value
-        return output
+                    output[pair] = count
+            return output
 
-    findings: list[Finding] = []
-    old, new = index(before or {}), index(after or {})
-    for key in sorted(frozen, key=lambda key: aliases[key][0]):
-        where = _label(aliases, key)
-        a, b = old.get(key), new.get(key)
-        if key in opaque or a is None or b is None or _shared(a, b):
-            findings.append(
-                Finding("UNKNOWN", _VALUES, where, reason="need independent frozen snapshots")
-            )
-            continue
-        x, y = _plain(a), _plain(b)
-        shape = _shape(x)
-        parameter_shape = getattr(named[aliases[key][0]], "shape", shape)
-        if shape is None or shape != _shape(y) or shape != parameter_shape:
-            findings.append(
-                Finding("UNKNOWN", _VALUES, where, reason="snapshots must match parameter shape")
-            )
-            continue
-        xs, ys = _cells(x), _cells(y)
-        if not xs or any(_cell_problem(v, flag=False)[0] for v in (*xs, *ys)):
-            findings.append(
-                Finding("UNKNOWN", _VALUES, where, reason="snapshots must contain finite numbers")
-            )
-            continue
-        for i, (expected, observed) in enumerate(zip(xs, ys, strict=True)):
-            if expected != observed:
-                findings.append(
-                    Finding(
-                        "FAIL",
-                        _VALUES,
-                        f"{where} flat_index={i}",
-                        expected,
-                        observed,
-                        "frozen value changed",
+        wanted, seen = index(expected or {}), index(observed or {})
+        required = owners | {(opt, k) for opt, _, k in self.declared}
+        pairs = required | wanted.keys() | seen.keys()
+        for pair in sorted(pairs, key=lambda p: (p[0], self.aliases[p[1]][0])):
+            where = f"optimizer={pair[0]} {self.label(pair[1])}"
+            a, b = wanted.get(pair, -1), seen.get(pair, -1)
+            frozen = pair[1] in self.frozen
+            nonowner = pair not in owners and pair[0] not in unresolved
+            if max(a, b) > 0 and pair[1] not in self.opaque and (frozen or nonowner):
+                reason = "frozen parameter" if frozen else "optimizer does not own parameter"
+                if b > 0:
+                    findings.append(Finding("FAIL", _STEPS, where, 0, b, reason))
+                else:
+                    findings.append(
+                        Finding("FAIL", _STEPS, where, reason=f"invalid schedule: {reason}")
                     )
+            elif a < 0 or b < 0:
+                findings.append(
+                    Finding("UNKNOWN", _STEPS, where, reason="need expected and actual counts")
                 )
-                break
-        else:
-            findings.append(Finding("PASS", _VALUES, where))
-    return findings or [Finding("UNKNOWN", _VALUES, reason="no frozen parameters to check")]
+            else:
+                findings.append(Finding("PASS" if a == b else "FAIL", _STEPS, where, a, b))
+        return findings or [Finding("UNKNOWN", _STEPS, reason="no parameter-level step counts")]
+
+    def values(self, before: Mapping[str, Any], after: Mapping[str, Any]) -> Iterator[Finding]:
+        for name in dict.fromkeys((*before, *after)):
+            if name not in self.named:
+                yield Finding("UNKNOWN", _VALUES, name, reason="snapshot name is absent")
+        if not self.frozen:
+            yield Finding("UNKNOWN", _VALUES, reason="no frozen parameters to check")
+        for key in sorted(self.frozen, key=lambda k: self.aliases[k][0]):
+            where = self.label(key)
+            try:
+                names = self.aliases[key]
+                old = [before[n] for n in names if n in before]
+                new = [after[n] for n in names if n in after]
+                if key in self.opaque or not old or not new:
+                    yield Finding("UNKNOWN", _VALUES, where, reason="need both original snapshots")
+                else:
+                    yield _snapshots(self.parameters[key], old, new, where)
+            except Exception:
+                if debugging():
+                    raise
+                yield Finding("ERROR", _VALUES, where, reason="could not read frozen snapshots")
+
+
+def _snapshots(param: Any, old: list[Any], new: list[Any], where: str) -> Finding:
+    for x in (param, *old, *new):
+        if str(getattr(x, "layout", "torch.strided")) != "torch.strided" or getattr(
+            x, "is_meta", False
+        ):
+            return Finding("UNKNOWN", _VALUES, where, reason="need dense materialized snapshots")
+    # A shallow state_dict() can follow in-place updates even if the final copy is independent.
+    if _shared(old, param) or _shared(old, new):
+        return Finding("UNKNOWN", _VALUES, where, reason="clone frozen values before updating")
+    for copies in (old, new):
+        for other in copies[1:]:
+            if _compare(copies[0], other, param, where).status != "PASS":
+                return Finding("UNKNOWN", _VALUES, where, reason="conflicting alias snapshots")
+    return _compare(old[0], new[0], param, where)
+
+
+def _blocks(x: Any, y: Any, shape: tuple[int, ...]) -> Iterator[tuple[Any, Any]]:
+    """Slice along leading axes so even a strided view needs at most one small copy."""
+    limit = 65536
+    if prod(shape) <= limit:
+        yield x, y
+        return
+    rows = limit // prod(shape[1:])
+    if rows:
+        for i in range(0, shape[0], rows):
+            yield x[i : i + rows], y[i : i + rows]
+    else:
+        for i in range(shape[0]):
+            yield from _blocks(x[i], y[i], shape[1:])
+
+
+def _compare(a: Any, b: Any, param: Any, where: str) -> Finding:
+    def values(x: Any) -> Any:
+        # Object arrays may contain vectors that are absent from the outer shape.
+        dtype = getattr(x, "dtype", None)
+        if getattr(dtype, "hasobject", False) or getattr(dtype, "names", None):
+            return _plain(x)
+        return x if hasattr(x, "shape") else _plain(x)
+
+    x, y = values(a), values(b)
+    shape = tuple(x.shape) if hasattr(x, "shape") else _shape(x)
+    other = tuple(y.shape) if hasattr(y, "shape") else _shape(y)
+    if (
+        shape is None
+        or not prod(shape)
+        or shape != other
+        or shape != getattr(param, "shape", shape)
+    ):
+        return Finding("UNKNOWN", _VALUES, where, reason="snapshots must match parameter shape")
+    index = 0
+    for left, right in _blocks(x, y, shape):
+        # Reduce matching floating-point tensor blocks on their device. Read mismatches
+        # in row-major order to report an exact index, including across block boundaries.
+        if (
+            hasattr(left, "is_floating_point")
+            and left.is_floating_point()
+            and left.dtype == getattr(right, "dtype", None)
+            and left.device == right.device
+            and left.equal(right)
+            and left.isfinite().all()
+        ):
+            index += left.numel()
+            continue
+        xs, ys = _cells(_plain(left)), _cells(_plain(right))
+        for expected, observed in zip(xs, ys, strict=True):
+            if _cell_problem(expected, False)[0] or _cell_problem(observed, False)[0]:
+                return Finding(
+                    "UNKNOWN", _VALUES, where, reason="snapshots must contain finite numbers"
+                )
+            if expected != observed:
+                return Finding(
+                    "FAIL",
+                    _VALUES,
+                    f"{where} flat_index={index}",
+                    expected,
+                    observed,
+                    "frozen value changed",
+                )
+            index += 1
+    if index != prod(shape):
+        return Finding("UNKNOWN", _VALUES, where, reason="incomplete snapshot")
+    return Finding("PASS", _VALUES, where)

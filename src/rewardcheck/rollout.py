@@ -11,47 +11,32 @@ import math
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, ClassVar
 
 from ._arrays import _cell_problem, _grid, _plain, _shape, _shared, _snapshot
-from .report import Finding, Report
+from .report import Finding, Report, _CoverageReport  # noqa: F401 - keep rollout.Report available
 
 _ID = int | tuple[int, int, int, int]
 _Records = list[_ID | None]
 _TOLERANCE = "atol and rtol must be finite and nonnegative"
-_PROBES = {
-    "observations": "Copy the actor input before stepping and read back the same action after storage.",
-    "padding": "Compare each trajectory with its length before padding, including the last action.",
-    "padded_ids": "Send action IDs through the same split and padding as the observations.",
-    "restored_ids": "Read action IDs after the inverse transform in the original rollout order.",
-    "loss": "Record IDs after this loss applies its own selection, just before reduction.",
-    "loss_weights": "Capture the weight applied to each selected row alongside its action ID.",
-    "denominator": "Record the divisor used by the reduction after masking and weighting.",
-}
 
 
 @dataclass(frozen=True)
-class Result(Report):
+class Result(_CoverageReport):
     """Sample counts refer to actions, valid mask cells or loss uses, including repeats."""
 
     expected: int | None = None
     observed: int | None = None
 
-    @property
-    def coverage(self) -> dict[str, str]:
-        return {name: self._check_status(name) for name in _PROBES}
-
-    @property
-    def next_probe(self) -> str:
-        status = self.status
-        if status == "PASS":
-            return ""
-        return next((_PROBES[f.check] for f in self.findings if f.status == status), "")
-
-    def __str__(self) -> str:
-        details = " ".join(f"{name}={status}" for name, status in self.coverage.items())
-        text = f"{super().__str__()}\n  coverage: {details}"
-        return f"{text}\n  next: {self.next_probe}" if self.next_probe else text
+    probes: ClassVar[dict[str, str]] = {
+        "observations": "Copy the actor input before stepping and read back the same action after storage.",
+        "padding": "Compare each trajectory with its length before padding, including the last action.",
+        "padded_ids": "Send action IDs through the same split and padding as the observations.",
+        "restored_ids": "Read action IDs after the inverse transform in the original rollout order.",
+        "loss": "Record IDs after this loss applies its own selection, just before reduction.",
+        "loss_weights": "Capture the weight applied to each selected row alongside its action ID.",
+        "denominator": "Record the divisor used by the reduction after masking and weighting.",
+    }
 
 
 def _integer(x: Any) -> bool:

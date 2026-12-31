@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Action support and optimizer ownership
+
+- [Check accepted actions](docs/action-support-and-optimizer.md#check-the-mask-used-to-sample-an-action) against independent rules, sampler masks and forbidden probability mass with `support.check_arrays`.
+- [Check optimizer groups](docs/action-support-and-optimizer.md#check-which-optimizer-owns-each-parameter) by parameter identity with `optimizer.check_parameters`. Optional checks compare per-owner step counts and frozen values across an update.
+
 ### First-rollout checks and project tests
 
 - Check raw GAE and returns in an existing SB3 PPO or A2C run with [FirstRollout](docs/integration.md#stable-baselines3). The original rollout callbacks run before the final comparison.

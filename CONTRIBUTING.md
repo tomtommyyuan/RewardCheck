@@ -118,8 +118,9 @@ uv pip install --python "$py" --no-deps -e .
 ```
 
 The [CUDA tests](tests/compat/test_cuda.py) verify on-device policy values for PPO, A2C
-and RecurrentPPO and exercise the GAE and GRPO array checks with CUDA tensors. The TRL
-trainer runs on CPU.
+and RecurrentPPO and exercise the GAE and GRPO array checks with CUDA tensors. They
+also check masked sampling, frozen snapshots and Adam steps with and without an AMP
+overflow. The TRL trainer runs on CPU.
 
 ## Repeat the parity experiments
 

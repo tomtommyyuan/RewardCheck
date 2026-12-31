@@ -69,10 +69,8 @@ class Report:
         check fails the assertion. This also runs under python -O.
         """
         coverage = getattr(self, "coverage", {})
-        missing = []
-        for name in _requirements(require, coverage):
-            if coverage[name] != "PASS":
-                missing.append(f"{name}={coverage[name]}")
+        required = _requirements(require, coverage)
+        missing = [f"{name}={coverage[name]}" for name in required if coverage[name] != "PASS"]
         if self.ok and not missing:
             return
         message = str(self)
@@ -115,4 +113,4 @@ class _CoverageReport(Report):
     def __str__(self) -> str:
         details = " ".join(f"{name}={status}" for name, status in self.coverage.items())
         text = f"{super().__str__()}\n  coverage: {details}"
-        return f"{text}\n  next: {self.next_probe}" if self.next_probe else text
+        return f"{text}\n  next: {probe}" if (probe := self.next_probe) else text
