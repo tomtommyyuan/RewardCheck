@@ -26,6 +26,7 @@
 - Check GAE and returns directly with [`rewardcheck.gae.check_arrays`](docs/frameworks.md#advantages-from-a-value-function). Pass time limits, bootstrap values and padding masks for single-agent, multi-agent and token rollouts.
 - Check group baselines with [`rewardcheck.grpo.check_arrays`](docs/frameworks.md#advantages-from-a-group-baseline). Use `baseline="leave_one_out", scale="leave_one_out"` to compute both the mean and standard deviation over each sample's peers.
 - Both checks accept lists, NumPy arrays, JAX arrays and Torch tensors without importing a trainer.
+- Trace sampled replay windows and their successor frames with [`replay.check_windows`](docs/replay.md), then recompute scalar n-step Bellman targets with `td.check_arrays`. Windows cut at the buffer's write head and float32 rounding on large targets are not reported as faults.
 
 ### Log probability parity
 

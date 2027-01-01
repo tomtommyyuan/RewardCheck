@@ -162,6 +162,7 @@ The [framework guide](docs/frameworks.md) maps training buffers to arguments for
 | Accepted actions or tokens | [`support.check_arrays`](docs/action-support-and-optimizer.md#check-the-mask-used-to-sample-an-action) | Action legality, applied masks and forbidden probability mass |
 | A model and its optimizers | [`optimizer.check_parameters`](docs/action-support-and-optimizer.md#check-which-optimizer-owns-each-parameter) | Parameter ownership, duplicate registrations and optional update evidence |
 | A rollout with value estimates | [`gae.check_arrays`](docs/frameworks.md#advantages-from-a-value-function) | GAE and returns across episode boundaries, time limits, and padding |
+| Off-policy replay samples | [`replay.check_windows`, `td.check_arrays`](docs/replay.md) | Episode boundaries, sampled successors and scalar n-step Bellman targets |
 | Grouped samples | [`grpo.check_arrays`](docs/frameworks.md#advantages-from-a-group-baseline) | GRPO and RLOO baselines, scaling, and token masks |
 | A Stable-Baselines3 model factory | [`sb3.check_rollout`](docs/integration.md#stable-baselines3) | Raw advantages, returns and finite policy inputs for standard PPO or A2C |
 | A TRL reward function | [`trl.check_grpo`](docs/README.md#trl) | Scores for fixed answers against the advantages entering the GRPO loss |
@@ -171,7 +172,7 @@ The [framework guide](docs/frameworks.md) maps training buffers to arguments for
 
 Only **PASS** makes `report.ok` true. [Read a report](docs/README.md#read-a-report) to distinguish a failed check from missing evidence or an execution error.
 
-A pass covers the supplied evidence for one batch. A correct sum can still use the wrong reward weights, and a correct padding mask says nothing about which rows a loss consumed. [V-trace and off-policy targets](docs/frameworks.md#not-covered), gradients, and policy quality are outside that scope.
+A pass covers the supplied evidence for one batch. A correct sum can still use the wrong reward weights, and a correct padding mask says nothing about which rows a loss consumed. [V-trace and critic selection](docs/frameworks.md#not-covered), gradients, and policy quality are outside that scope.
 
 [How it works](docs/how-it-works.md) · [57 CPU configurations and CUDA checks](docs/validation/README.md) · [93 log probability bugs](docs/validation/parity-bugs.md) · [CPU timings](docs/benchmarks/README.md) · [CI](https://github.com/tomtommyyuan/RewardCheck/actions/workflows/checks.yml)
 

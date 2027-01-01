@@ -142,6 +142,13 @@ Capture both scores of the old policy before rollout correction. [The parity gui
 | slime | [`parity.from_slime`](parity.md#slime) pairs the two files of `--dump-details`. | [Conversion, split and dump code](../tests/compat/test_slime.py) |
 | Another trainer | [`parity.from_arrays`](parity.md#another-trainer) takes one row of scores per response. | [Array tests](../tests/test_parity_adapters.py) |
 
+## Off-policy replay
+
+For DQN and other scalar n-step targets, [check sampled windows and Bellman targets](replay.md)
+separately. Compare the successor with the observation recorded before reset, then capture
+the actual target entering the loss. The [SB3 DQN example](../tests/test_dqn.py) tests a
+timeout where the target calculation still agrees after the replay buffer loses the final frame.
+
 ## Reading the result
 
 On **FAIL**, inspect the reported step and environment or sample and group. Check `report.note` for clues.
@@ -162,4 +169,4 @@ For group arrays, **PASS** needs at least two visible scores in one group whose 
 - [Inactive agents in Sample Factory](../tests/compat/test_sample_factory.py), where the estimator discounts the next value an extra time.
 - Brax's second output, the one-step policy advantage against the next λ-return.
 - Token-count-weighted statistics such as AReaL's token-level `adv_norm`, or per-row changes of normalization within a batch.
-- Off-policy targets. DQN is a [test-only counterexample](../tests/test_dqn.py).
+- How a learner selects the bootstrap value, including Double DQN action selection, twin critics and entropy adjustments.
