@@ -45,6 +45,7 @@
 - `rewardcheck parity share` copies a case without token IDs, options and your names for samples, prompts and buckets. The copy gives the same verdict.
 - A run whose options differ from those of the job says so in its report.
 - Tested on upstream code from before and after [70 real fixes](docs/validation/parity-bugs.md), on a [live vLLM engine](docs/validation/parity.md#a-live-engine) and on injected faults.
+- Compare a frozen, synced or EMA reference with independent scores, audit its cached rows and recompute sigmoid DPO losses with [`reference`](docs/reference.md). Tolerances for summed scores follow float32 rounding up to a fixed cap.
 
 ### Trainer adapters
 

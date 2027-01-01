@@ -165,6 +165,7 @@ The [framework guide](docs/frameworks.md) maps training buffers to arguments for
 | Grouped samples | [`grpo.check_arrays`](docs/frameworks.md#advantages-from-a-group-baseline) | GRPO and RLOO baselines, scaling, and token masks |
 | A Stable-Baselines3 model factory | [`sb3.check_rollout`](docs/integration.md#stable-baselines3) | Raw advantages, returns and finite policy inputs for standard PPO or A2C |
 | A TRL reward function | [`trl.check_grpo`](docs/README.md#trl) | Scores for fixed answers against the advantages entering the GRPO loss |
+| Reference policies and DPO pairs | [`reference.check_scores`, `reference.check_dpo`](docs/reference.md) | Fixed probes, cache bindings, completion margins and sigmoid losses |
 | Tokens from an inference engine | [`parity.check`](docs/parity.md) | The engine's log probabilities against the trainer's, token by token |
 
 ### What a pass means
